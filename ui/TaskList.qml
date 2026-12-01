@@ -29,11 +29,11 @@ FocusScope {
     property real dragY: 0
     property real dropY: 0
     readonly property bool dragging: dragIndex >= 0
-    readonly property var viewTabs: Model.VIEWS
+    readonly property var viewTabs: Model.VIEWS.concat(service.pinnedTabs.map(function(t) { return t.id; }))
     readonly property var options: service.viewOptions(view)
     readonly property var rows: dragRows || heldRows || Model.viewRows(service.tasks, service.projects, service.collaborators, options, view, service.user.id, service.now)
     readonly property bool setupVisible: !service.configured || settingsOpen
-    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + status.height + selectionBar.height + Style.space(8)))
+    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + pinnedBar.height + status.height + selectionBar.height + Style.space(8)))
     signal closeRequested()
 
     function updateListModel() {
@@ -134,6 +134,9 @@ FocusScope {
             showTask(rows[cursorIndex].task); event.accepted = true;
         }
     }
+    // An unpinned or deleted project's tab closes; the panel returns to Today.
+    // Deferred, since saving the tab changes the preferences the tabs come from.
+    onViewTabsChanged: Qt.callLater(function() { if (root.service.loaded && root.viewTabs.indexOf(root.view) < 0) root.view = "today"; })
     onViewChanged: { service.setPanelTab(view); cursor = ""; cancelDrag(); clearSelection(); composerKey = ""; list.positionViewAtBeginning(); }
     onSetupVisibleChanged: if (setupVisible) { cancelDrag(); clearSelection(); }
     onVisibleChanged: if (!visible) { cancelDrag(); clearSelection(); }
@@ -164,9 +167,33 @@ FocusScope {
         Action { fontFamily: root.fontFamily; id: displayButton; objectName: "displayButton"; iconName: "display"; iconSize: Style.space(17); tip: "Display"; selected: display.opened; enabled: root.service.configured; onClicked: display.opened ? display.close() : display.open() }
         Action { fontFamily: root.fontFamily; iconName: "settings"; iconSize: Style.space(17); tip: "Settings"; selected: root.settingsOpen; onClicked: root.settingsOpen = !root.settingsOpen }
     }
+    // Pinned projects, after the fixed tabs, in a row of their own so the
+    // fixed tabs keep their width however many projects are pinned.
+    Flow {
+        id: pinnedBar
+        objectName: "pinnedTabs"
+        anchors.top: header.bottom; anchors.topMargin: visible ? Style.space(4) : 0
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        visible: root.service.pinnedTabs.length > 0
+        spacing: Style.space(2)
+        Repeater {
+            model: root.service.pinnedTabs
+            Action { fontFamily: root.fontFamily;
+                required property var modelData
+                objectName: "viewTab_" + modelData.id
+                maximumWidth: pinnedBar.width
+                text: "#  " + modelData.title
+                bold: true
+                tip: modelData.title
+                selected: root.view === modelData.id && !root.settingsOpen
+                onClicked: { root.view = modelData.id; root.settingsOpen = false; }
+            }
+        }
+    }
     ColumnLayout {
         id: status
-        anchors.top: header.bottom; anchors.topMargin: visible ? Style.space(10) : 0
+        anchors.top: pinnedBar.bottom; anchors.topMargin: visible ? Style.space(10) : 0
         width: parent.width
         height: visible ? implicitHeight + Style.space(8) : 0
         visible: statusText.text !== ""
@@ -353,7 +380,7 @@ FocusScope {
     C.Popup {
         id: details
         objectName: "taskDetailsPopup"
-        x: 0; y: header.height + Style.space(8)
+        x: 0; y: pinnedBar.y + pinnedBar.height + Style.space(8)
         width: root.width
         height: Math.min(root.height - y, (detailLoader.item ? detailLoader.item.implicitHeight : 0) + padding * 2)
         padding: Style.space(16); focus: true

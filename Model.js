@@ -4,6 +4,8 @@ var VIEW_DEFAULTS = { all: { grouping: "project" } };
 var VIEWS = ["today", "inbox", "upcoming", "all"];
 var API_BASE = "https://api.todoist.com/api/v1";
 var TOKEN_URL = "https://app.todoist.com/app/settings/integrations/developer";
+// A pinned project's tab is "project:<id>", after the fixed tabs.
+var PROJECT_TAB = "project:";
 
 function dateKey(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
@@ -129,6 +131,8 @@ function active(task) { return !task.checked && !task.is_completed && !task.is_d
 function inView(task, view, today, projects) {
     if (!active(task)) return false;
     if (view === "all") return true;
+    var pinned = tabProject(view);
+    if (pinned) return String(task.project_id) === pinned;
     var day = scheduledDay(task), project = projects[String(task.project_id)] || {};
     if (view === "inbox") return !!(project.inbox_project || project.is_inbox_project);
     if (view === "today") return !!day && day <= today;
@@ -149,8 +153,8 @@ function matches(task, options, userId, today, folders) {
     return true;
 }
 function compareText(a, b) { return String(a || "").localeCompare(String(b || "")); }
-// Inbox and All order tasks as siblings of their project; Today and Upcoming use Todoist's day order.
-function usesSiblingOrder(view) { return view === "inbox" || view === "all"; }
+// Inbox, All and project tabs order tasks as siblings of their project; Today and Upcoming use Todoist's day order.
+function usesSiblingOrder(view) { return view === "inbox" || view === "all" || !!tabProject(view); }
 function manualCompare(a, b, view) {
     if (!usesSiblingOrder(view)) {
         var ao = a.day_order >= 0 ? a.day_order : 1e12, bo = b.day_order >= 0 ? b.day_order : 1e12;
@@ -206,7 +210,8 @@ function viewRows(tasks, projectList, collaborators, options, view, userId, now)
         g.tasks.forEach(function(t) { rows.push({kind: "task", key: String(t.id), groupKey: k, task: t}); });
         if (options.grouping === "project") rows.push({kind: "add", key: "add:" + k, projectId: g.projectId});
     });
-    if (options.grouping !== "project" || !keys.length) rows.push({kind: "add", key: "add", projectId: ""});
+    // A project tab adds to its project, as a project group does.
+    if (options.grouping !== "project" || !keys.length) rows.push({kind: "add", key: "add", projectId: tabProject(view)});
     return rows;
 }
 // The keyboard cursor names a task row by its group as well, since label
@@ -219,8 +224,41 @@ function moveCursor(rows, cursor, step) {
     var at = keys.indexOf(cursor);
     return keys[at < 0 ? (step > 0 ? 0 : keys.length - 1) : Math.max(0, Math.min(keys.length - 1, at + step))];
 }
+function tabProject(view) { return String(view || "").indexOf(PROJECT_TAB) === 0 ? String(view).slice(PROJECT_TAB.length) : ""; }
+// Pinned project IDs in tab order, from views.json.
+function pinnedIds(preferences) {
+    var list = (preferences || {}).pinnedProjects, seen = {};
+    return (Array.isArray(list) ? list : []).filter(function(id) { return typeof id === "string" || typeof id === "number"; }).map(String).filter(function(id) { if (!id || seen[id]) return false; seen[id] = true; return true; });
+}
+// Tabs for pinned projects that still exist. A pin whose project is gone,
+// archived or not yet synced keeps its place and shows no tab.
+function pinnedTabs(preferences, projectList) {
+    var projects = byId(projectList);
+    return pinnedIds(preferences).filter(function(id) { return projects[id]; }).map(function(id) {
+        return {id: PROJECT_TAB + id, title: projects[id].name, projectId: id};
+    });
+}
+function tabIds(preferences, projectList) { return VIEWS.concat(pinnedTabs(preferences, projectList).map(function(t) { return t.id; })); }
+// Pinning adds a project as the last tab; pinning it again removes it.
+function togglePin(preferences, projectId) {
+    var ids = pinnedIds(preferences), id = String(projectId);
+    return ids.indexOf(id) >= 0 ? ids.filter(function(x) { return x !== id; }) : ids.concat([id]);
+}
+// The projects that can be pinned: all but the Inbox, which has its own tab.
+function pinOptions(projectList) {
+    var projects = byId(projectList);
+    return folderTree(projectList).filter(function(n) { var p = projects[n.id]; return !(p.inbox_project || p.is_inbox_project); });
+}
 // The tab the panel opens on: the saved one if it still exists, else Today.
-function panelTab(preferences) { var tab = (preferences || {}).panelTab; return VIEWS.indexOf(tab) >= 0 ? tab : "today"; }
+// Before the first sync, a pinned tab is kept until its project can be checked.
+function panelTab(preferences, projectList) {
+    var tab = (preferences || {}).panelTab;
+    if (typeof tab !== "string") return "today";
+    if (VIEWS.indexOf(tab) >= 0) return tab;
+    var id = tabProject(tab);
+    if (id && pinnedIds(preferences).indexOf(id) >= 0 && (!asArray(projectList).length || byId(projectList)[id])) return tab;
+    return "today";
+}
 function todayCount(tasks, projectList, userId, now, folder) {
     var projects = byId(projectList), today = dateKey(now), folders = folderIds(projectList, folder);
     return tasks.filter(function(t) { return inView(t, "today", today, projects) && matches(t, DEFAULT_VIEW, userId, today, folders); }).length;

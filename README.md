@@ -39,7 +39,7 @@ Click the **Todoist icon** in the bar. Setup appears **inside that panel**:
 2. Copy your API token. The panel links directly to [Developer settings](https://app.todoist.com/app/settings/integrations/developer).
 3. Paste the token into the password field with **Ctrl+V** and select **Connect**.
 
-The token is validated before being saved. It lives in `$XDG_CONFIG_HOME/omarchy-todoist/token` (normally `~/.config/omarchy-todoist/token`) with mode `0600`, inside a `0700` directory. It is sent to the credential writer and to the request helper through stdin, and to Todoist through an HTTPS authorization header. It is never stored in `shell.json`, command arguments, or this repository. Display and notification preferences, and the tab the panel was left on, are stored in `views.json` beside it. Task data stays in memory.
+The token is validated before being saved. It lives in `$XDG_CONFIG_HOME/omarchy-todoist/token` (normally `~/.config/omarchy-todoist/token`) with mode `0600`, inside a `0700` directory. It is sent to the credential writer and to the request helper through stdin, and to Todoist through an HTTPS authorization header. It is never stored in `shell.json`, command arguments, or this repository. Display and notification preferences, pinned projects, and the tab the panel was left on, are stored in `views.json` beside it. Task data stays in memory.
 
 Temporary sync failures retry automatically after 5 seconds, with increasing delays up to five minutes. Cached tasks stay visible and your account stays connected. Use **Retry now** in the error banner to try immediately; Todoist rate limits still apply. Failed task changes retain their existing explicit retry behavior.
 
@@ -121,6 +121,7 @@ The layout follows Todoist’s [Quick Add design comparison](https://www.todoist
 - Project grouping uses the task's own project, with its section shown on the task row. Label grouping lists a task under each of its labels.
 - Today includes overdue tasks. Upcoming includes all scheduled tasks, grouped by date. **All** lists every active task, dated or not, grouped by project by default, so tasks without a date outside Inbox have a place; adding a task there sets no date. The default assignee filter is **Me and unassigned**.
 - The **Folder** filter in the display menu is a dropdown checklist of your projects, indented by level. Checking a folder checks all its subfolders, and you can uncheck any of them or check several siblings. Subprojects created later join a checked folder automatically. Each tab keeps its own selection on this machine, so a work laptop can show only work folders. A parent shows a dash when only part of its subtree is checked. The filter narrows what a tab already lists: Today and Upcoming only contain dated tasks, so a folder without any appears empty there. Uncheck everything to show all projects again.
+- Pin a project, such as a grocery list or a work list, to give it a tab of its own: open the display menu and check it under **Tabs → Pinned**. Pinned projects appear in a row below Today, Inbox, Upcoming and All, in the order you pinned them, and **Ctrl+Tab** reaches them too. A project tab lists every active task in that project, dated or not, and **Add task** there adds to that project. Uncheck the project, or choose **Unpin tab** in the display menu on its tab, to remove it. Pins and each tab's display options are saved in `views.json`. If a pinned project is archived or deleted, its tab disappears.
 - The bar number counts today's and overdue tasks assigned to you or unassigned, and follows Today's Folder filter. Other panel filters and the All tab do not affect it.
 - The bar also names what to do next among today's timed tasks: one starting within 15 minutes or under way ("Call Ana · in 12m", "· until 10:30"), then one you are late on ("· 1h 30m late"), otherwise the next one today ("· at 14:30"). "+1" means another task is due now or late. Hover for the full names. When the bar is too narrow, the name is shortened, then left out ("in 12m"), so the task never runs into the next part of the bar. Once no timed task is left today, the bar shows the number. Change this under **Settings → In the bar**: **Today's count** keeps only the number, and **Icon only** hides it. A vertical bar shows the number.
 
@@ -233,6 +234,7 @@ node --test tests/*.test.cjs
 ./tests/check-drag
 ./tests/check-composer
 ./tests/check-all
+./tests/check-pinned
 omarchy plugin validate .
 ```
 
@@ -245,6 +247,8 @@ Implementation follows the [Todoist API v1 documentation](https://developer.todo
 `check-bar` runs the bar widget, the panel and the task details offscreen with an image tag in every synced field and a local server, and fails if any of them asks that server for an image. A deliberately unsafe Text in the test proves it would notice. It also runs the widget the way a replacement bar such as Station hosts it, with a shell that offers no service, and checks that a click still opens the panel.
 
 `check-drag` runs offscreen QML interaction tests using synthetic tasks and intercepted requests. It checks clicks, keyboard navigation, multi-selection, context menus, bulk actions, deletion confirmation, drops, scrolling, scroll-position retention, and cancellation, without accessing a Todoist account. Bulk service tests cover batching, partial failures, retries, recurring completion, and account changes.
+
+`check-pinned` pins projects from the display menu and checks their tabs, order, Ctrl+Tab, the tasks they list, that Add task starts in the pinned project, unpinning, and a deleted project, with synthetic data and no Todoist account.
 
 `check-composer` tests both entry points, keyboard autocomplete, typed and pasted
 metadata, chip changes, description boundaries, contextual defaults, title

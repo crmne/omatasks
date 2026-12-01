@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.Commons
 import qs.Ui as UI
+import "../Model.js" as Model
 
 ColumnLayout {
     id: root
@@ -9,6 +10,7 @@ ColumnLayout {
     readonly property string fontFamily: service.fontFamily
     required property string view
     readonly property var options: service.viewOptions(view)
+    readonly property string pinnedProject: Model.tabProject(view)
     spacing: Style.space(10)
     Label { font.family: root.fontFamily; text: "Sort"; font.bold: true }
     Repeater {
@@ -38,9 +40,13 @@ ColumnLayout {
             UI.Dropdown { Layout.fillWidth: true; showLabel: false; fontFamily: root.fontFamily; value: root.options[modelData.key]; options: modelData.values; onChanged: function(value) { root.service.setOption(root.view, modelData.key, value); } }
         }
     }
-    FolderFilter { Layout.fillWidth: true; service: root.service; view: root.view; fontFamily: root.fontFamily }
+    // A project tab already shows one project.
+    FolderFilter { Layout.fillWidth: true; visible: root.pinnedProject === ""; service: root.service; view: root.view; fontFamily: root.fontFamily }
+    Label { font.family: root.fontFamily; text: "Tabs"; font.bold: true; Layout.topMargin: Style.space(6) }
+    PinnedProjects { Layout.fillWidth: true; service: root.service; fontFamily: root.fontFamily }
     RowLayout {
         Action { fontFamily: root.fontFamily; text: "Reset view"; onClicked: root.service.resetView(root.view) }
+        Action { fontFamily: root.fontFamily; objectName: "unpinTab"; visible: root.pinnedProject !== ""; text: "Unpin tab"; onClicked: root.service.togglePin(root.pinnedProject) }
         Item { Layout.fillWidth: true }
         Action { fontFamily: root.fontFamily; text: root.service.loading ? "Refreshing…" : "Refresh"; enabled: !root.service.loading; onClicked: root.service.refresh(true) }
     }
