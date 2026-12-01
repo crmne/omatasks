@@ -1,18 +1,267 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+"""Render the README and marketplace images from the plugin's real UI.
 
-todoist_repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-todoist_preview_dir=$(mktemp -d /tmp/omatasks-preview.XXXXXX)
-trap 'rm -rf -- "$todoist_preview_dir"' EXIT
-ln -s "${OMARCHY_PATH:-/usr/share/omarchy}/shell/Commons" "$todoist_preview_dir/Commons"
-ln -s "${OMARCHY_PATH:-/usr/share/omarchy}/shell/Ui" "$todoist_preview_dir/Ui"
-ln -s "$todoist_repo" "$todoist_preview_dir/plugin"
-cp "$todoist_repo/tools/preview.qml" "$todoist_preview_dir/shell.qml"
-mkdir -p "$todoist_repo/screenshots"
-TODOIST_PREVIEW_DIR="$todoist_preview_dir" \
-  TODOIST_PREVIEW_WALLPAPER="${OMARCHY_PATH:-/usr/share/omarchy}/themes/ristretto/backgrounds/0-launch.png" TODOIST_PREVIEW_OUT="$todoist_repo" \
-  QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 QT_QUICK_BACKEND=rhi \
-  QSG_RHI_BACKEND=opengl QSG_INFO=1 timeout 20s \
-  quickshell -p "$todoist_preview_dir" --no-color 2>&1 | tee "$todoist_preview_dir/output.log"
-rg -q 'OpenGL VENDOR: (NVIDIA|AMD|Intel)' "$todoist_preview_dir/output.log"
-! rg -q 'Loading backend software|llvmpipe|Failed to load configuration|Failed to create' "$todoist_preview_dir/output.log"
+Every image uses the sample service in tools/preview/SampleService.qml: the
+real service with a fictional account and every network entry point
+replaced, so nothing reads or reaches a Todoist account. Each run uses a
+stock Omarchy theme, generated with Omarchy's own templates into a
+throwaway HOME, so the images never show the theme in use here; fonts
+still come from ~/.config.
+
+    preview.png             the bar on a desktop with the panel open on
+                            Today. The marketplace card shows only a band
+                            from the middle, about 2.7 times as wide as it
+                            is tall, so the bar and the first tasks sit in
+                            that band, below a title.
+    preview-quick-add.png   the Quick Add overlay in the middle of the desktop.
+    screenshots/*.png       close-ups for the README, rendered offscreen.
+
+The desktop images need a running Wayland session, since the desktop is a
+layer-shell surface: it is on screen for a few seconds and never takes the
+keyboard. Quickshell is scaled to draw at exactly 3x or 2x device pixels,
+and the windows are grabbed directly, so nothing is resampled.
+
+    tools/render-preview [--only hero|quick-add|screenshots]... [--keep DIR]
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+
+ROOT = Path(__file__).resolve().parent.parent
+OMARCHY = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy"))
+SHELL = OMARCHY / "shell"
+THEMES = OMARCHY / "themes"
+
+THEME, WALLPAPER = "kanagawa", "1-kanagawa.jpg"
+SCREENSHOTS = ["quick-add", "quick-add-picker", "task-details", "display",
+               "multi-selection", "bar", "notification-settings"]
+QML_ERRORS = r"TypeError|ReferenceError|SyntaxError|is not a function|is not defined|not attached to a window|Unable to assign|is not a type|module .* is not installed"
+
+
+def monitor_scale():
+    monitors = json.loads(subprocess.check_output(["hyprctl", "monitors", "-j"]))
+    focused = next((m for m in monitors if m.get("focused")), monitors[0])
+    return float(focused["scale"])
+
+
+def theme_colors(theme):
+    colors = {}
+    for line in (THEMES / theme / "colors.toml").read_text().splitlines():
+        m = re.match(r'\s*([a-z_]+)\s*=\s*"(#[0-9A-Fa-f]{6})"', line)
+        if m:
+            colors[m.group(1)] = m.group(2)
+    return colors
+
+
+def fake_home(work, theme):
+    """A HOME whose current theme is a stock one, rendered from templates."""
+    home = Path(tempfile.mkdtemp(prefix=f"home-{theme}.", dir=work))
+    state = home / ".local/state/omarchy/current"
+    (state / "next-theme").mkdir(parents=True)
+    (home / ".config").symlink_to(Path.home() / ".config")
+    (home / ".local/share").symlink_to(Path.home() / ".local/share")
+    for name in ("colors.toml", "shell.toml"):
+        if (THEMES / theme / name).exists():
+            shutil.copy(THEMES / theme / name, state / "next-theme" / name)
+    subprocess.run([str(OMARCHY / "bin/omarchy-theme-set-templates")], check=True,
+                   env=dict(os.environ, HOME=str(home), OMARCHY_PATH=str(OMARCHY)))
+    if (THEMES / theme / "shell.toml").exists():
+        shutil.copy(THEMES / theme / "shell.toml", state / "next-theme/shell.toml")
+    (state / "next-theme").rename(state / "theme")
+    return home
+
+
+def config(work, scene, label):
+    """A Quickshell config: the shell's Commons and Ui, the plugin, a scene."""
+    cfg = Path(tempfile.mkdtemp(prefix=f"cfg-{label}.", dir=work))
+    (cfg / "Commons").symlink_to(SHELL / "Commons")
+    (cfg / "Ui").symlink_to(SHELL / "Ui")
+    (cfg / "plugin").symlink_to(ROOT)
+    shutil.copy(ROOT / "tools/preview/SampleService.qml", cfg / "SampleService.qml")
+    shutil.copy(ROOT / "tools/preview" / scene, cfg / "shell.qml")
+    (cfg / "out/screenshots").mkdir(parents=True)
+    return cfg
+
+
+def quickshell(cfg, env, timeout="90s"):
+    # No Todoist token from this machine can reach the scene: the HOME is
+    # throwaway and the service's state lives in the work directory.
+    env = {k: v for k, v in env.items() if "TODOIST" not in k or k.startswith("TODOIST_PREVIEW")}
+    env["TODOIST_PREVIEW_DIR"] = str(cfg)
+    env["TODOIST_PREVIEW_OUT"] = str(cfg / "out")
+    log = subprocess.run(["timeout", timeout, "quickshell", "-p", str(cfg), "--no-color"],
+                         env=env, capture_output=True, text=True)
+    text = log.stdout + log.stderr
+    # A script error in the plugin is a bug even when an image comes out.
+    errors = [line for line in text.splitlines() if re.search(QML_ERRORS, line)]
+    if errors:
+        sys.exit("QML errors while rendering:\n" + "\n".join(errors))
+    return text
+
+
+def desktop(work, scale, shots, view_width=0):
+    """Runs the desktop scene once; returns its output directory and geometries."""
+    home = fake_home(work, THEME)
+    cfg = config(work, "desktop.qml", f"desktop-{scale}x")
+    env = dict(os.environ, HOME=str(home),
+               TODOIST_PREVIEW_SHOTS=",".join(shots),
+               TODOIST_PREVIEW_VIEW_WIDTH=f"{view_width / scale:.4f}",
+               TODOIST_PREVIEW_WALLPAPER=str(THEMES / THEME / "backgrounds" / WALLPAPER),
+               QT_SCALE_FACTOR=f"{scale / monitor_scale():.6f}")
+    text = quickshell(cfg, env)
+    geometry = {}
+    for line in text.splitlines():
+        if "TODOIST-GEOMETRY " in line:
+            data = json.loads(line.split("TODOIST-GEOMETRY ", 1)[1])
+            geometry[data["name"]] = data
+    out = cfg / "out"
+    for shot in shots:
+        if not (out / f"{shot}.png").exists():
+            sys.exit(f"missing {shot}.png\n{text}")
+    return out, geometry
+
+
+def font(size, weight="Regular"):
+    for family in (f"IBM Plex Sans:style={weight}", f"sans:style={weight}"):
+        path = subprocess.check_output(["fc-match", "-f", "%{file}", family], text=True)
+        if path:
+            return ImageFont.truetype(path, size)
+
+
+def rgb(hex_):
+    return tuple(int(hex_[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def rounded(image, radius, corners=(True, True, True, True)):
+    """Rounds the chosen corners: top left, top right, bottom left, bottom right."""
+    w, h = image.size
+    big = 4  # drawn large and scaled down, for a smooth edge
+    mask = Image.new("L", (w * big, h * big), 255)
+    draw = ImageDraw.Draw(mask)
+    r = radius * big
+    spots = ((0, 0), (w * big - r, 0), (0, h * big - r), (w * big - r, h * big - r))
+    for on, (x, y), (cx, cy) in zip(corners, spots, ((r, r), (0, r), (r, 0), (0, 0))):
+        if on:
+            draw.rectangle((x, y, x + r, y + r), fill=0)
+            draw.ellipse((x + cx - r, y + cy - r, x + cx + r, y + cy + r), fill=255)
+    image = image.convert("RGBA")
+    image.putalpha(mask.resize((w, h), Image.LANCZOS))
+    return image
+
+
+def shadow(canvas, box, radius, blur, opacity):
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle(box, radius, fill=(0, 0, 0, int(255 * opacity)))
+    canvas.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+
+
+W, H, LEFT, TOP = 2560, 1600, 180, 360
+
+
+def backdrop(colors):
+    """The theme's wallpaper, blurred and sunk toward its background colour."""
+    canvas = Image.open(THEMES / THEME / "backgrounds" / WALLPAPER).convert("RGB")
+    scale = max(W / canvas.width, H / canvas.height)
+    canvas = canvas.resize((round(canvas.width * scale), round(canvas.height * scale)), Image.LANCZOS)
+    x, y = (canvas.width - W) // 2, (canvas.height - H) // 2
+    canvas = canvas.crop((x, y, x + W, y + H)).filter(ImageFilter.GaussianBlur(40))
+    return Image.blend(canvas, Image.new("RGB", (W, H), rgb(colors["background"])), 0.72).convert("RGBA")
+
+
+def title(canvas, colors, name, tagline):
+    draw = ImageDraw.Draw(canvas)
+    draw.text((LEFT, 118), name, font=font(92, "SemiBold"), fill=rgb(colors["foreground"]))
+    draw.text((LEFT + 4, 236), tagline, font=font(40), fill=rgb(colors["foreground"]) + (170,))
+
+
+def hero(work):
+    """The bar on a desktop, the panel open on Today beneath it, under a title."""
+    out, geometry = desktop(work, 3, ["panel"], W - LEFT)
+    g, s = geometry["panel-card"], 3
+    desk = Image.open(out / "panel.png").convert("RGBA")
+    card = Image.open(out / "panel-card.png").convert("RGBA")
+    desk.alpha_composite(card, (round(g["x"] * s), round(g["y"] * s)))
+
+    colors = theme_colors(THEME)
+    canvas = backdrop(colors)
+    # The screen's top right corner: the right part of the bar and the panel.
+    view = desk.crop((desk.width - (W - LEFT), 0, desk.width, H - TOP))
+    view = rounded(view, 30, (True, False, False, False))
+    shadow(canvas, (LEFT, TOP, W + 60, H + 60), 30, 36, 0.55)
+    canvas.alpha_composite(view, (LEFT, TOP))
+    title(canvas, colors, "OmaTasks for Todoist",
+          "Your Todoist tasks in the Omarchy bar, with the next one always in view.")
+    return canvas.convert("RGB")
+
+
+def quick_add(work):
+    """The Quick Add overlay over the desktop, under a title."""
+    out, geometry = desktop(work, 3, ["quick-add"])
+    g, s = geometry["quick-add-card"], 3
+    desk = Image.open(out / "quick-add.png").convert("RGBA")
+    colors = theme_colors(THEME)
+    canvas = backdrop(colors)
+    # The middle of the screen around the card, which the overlay centres.
+    width, height = W - 2 * LEFT, H - TOP
+    cx, cy = round((g["x"] + g["width"] / 2) * s), round((g["y"] + g["height"] / 2) * s)
+    x, y = cx - width // 2, cy - height // 2
+    view = rounded(desk.crop((x, y, x + width, y + height)), 30, (True, True, False, False))
+    shadow(canvas, (LEFT, TOP, LEFT + width, H + 60), 30, 36, 0.55)
+    canvas.alpha_composite(view, (LEFT, TOP))
+    title(canvas, colors, "Quick Add",
+          "Dates, priorities, labels and projects are recognized as you type.")
+    return canvas.convert("RGB")
+
+
+def screenshots(work):
+    """The README's close-ups, rendered offscreen on the GPU."""
+    home = fake_home(work, THEME)
+    cfg = config(work, "screenshots.qml", "screenshots")
+    env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR="2",
+               QT_QUICK_BACKEND="rhi", QSG_RHI_BACKEND="opengl", QSG_INFO="1")
+    text = quickshell(cfg, env, "30s")
+    if not re.search(r"OpenGL VENDOR: (NVIDIA|AMD|Intel)", text) or \
+            re.search(r"Loading backend software|llvmpipe|Failed to load configuration|Failed to create", text):
+        sys.exit("The screenshots were not rendered on the GPU:\n" + text)
+    for name in SCREENSHOTS:
+        source = cfg / "out/screenshots" / f"{name}.png"
+        if not source.exists():
+            sys.exit(f"missing screenshots/{name}.png\n{text}")
+        shutil.copy(source, ROOT / "screenshots" / f"{name}.png")
+        image = Image.open(source)
+        print(f"screenshots/{name}.png: {image.width}x{image.height}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--keep", help="keep the work directory here")
+    parser.add_argument("--only", choices=["hero", "quick-add", "screenshots"], action="append")
+    args = parser.parse_args()
+    work = Path(tempfile.mkdtemp(prefix="omatasks-preview."))
+    try:
+        jobs = {"hero": ("preview.png", hero), "quick-add": ("preview-quick-add.png", quick_add),
+                "screenshots": (None, screenshots)}
+        for key in args.only or jobs:
+            name, make = jobs[key]
+            image = make(work)
+            if name:
+                image.save(ROOT / name, optimize=True)
+                print(f"{name}: {image.width}x{image.height}")
+    finally:
+        if args.keep:
+            shutil.copytree(work, args.keep, dirs_exist_ok=True, symlinks=True)
+        shutil.rmtree(work)
+
+
+if __name__ == "__main__":
+    main()

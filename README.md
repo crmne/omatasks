@@ -2,7 +2,7 @@
 
 Your Todoist day in the Omarchy bar, with a native Quick Add a shortcut away.
 
-![OmaTasks for Todoist: the Today panel and Quick Add](preview.png)
+![OmaTasks for Todoist in the Omarchy bar, naming the next task, with the panel open on Today. The tasks, projects and labels are sample data.](preview.png)
 
 **Today · Inbox · Upcoming · All · Quick Add · Edit · Multi-select · Drag to reorder · Notifications**
 
@@ -101,6 +101,8 @@ The layout follows Todoist’s [Quick Add design comparison](https://www.todoist
 <details>
 <summary>Quick Add and project picker</summary>
 
+<img src="preview-quick-add.png" alt="The Quick Add overlay in the middle of the desktop, recognizing a date, priority, project and label as you type. Sample text." width="640">
+
 <img src="screenshots/quick-add.png" alt="Quick Add with a date, priority, label, and project" width="560">
 
 <img src="screenshots/quick-add-picker.png" alt="Choose a project directly in Quick Add" width="560">
@@ -124,7 +126,7 @@ The layout follows Todoist’s [Quick Add design comparison](https://www.todoist
 - The bar number counts today's and overdue tasks assigned to you or unassigned, and follows Today's Folder filter. Other panel filters and the All tab do not affect it.
 - The bar also names what to do next among today's timed tasks: one starting within 15 minutes or under way ("Call Ana · in 12m", "· until 10:30"), then one you are late on ("· 1h 30m late"), otherwise the next one today ("· at 14:30"). "+1" means another task is due now or late. Hover for the full names. When the bar is too narrow, the name is shortened, then left out ("in 12m"), so the task never runs into the next part of the bar. Once no timed task is left today, the bar shows the number. Change this under **Settings → In the bar**: **Today's count** keeps only the number, and **Icon only** hides it. A vertical bar shows the number.
 
-  <img src="screenshots/bar.png" alt="The bar naming the next task: Review the homepage designs, at 10:00" width="420">
+  <img src="screenshots/bar.png" alt="The bar naming the next task: Review the mockups, at 10:00" width="420">
 
 - **Ctrl+Tab / Ctrl+Shift+Tab** switches tabs. **Tab** moves between controls. **Escape** closes the current editor, menu, or panel.
 - **j/k** or **↓/↑** move a highlight through the tasks, as in Omarchy's own panels, and **Enter** or **Space** opens the highlighted task's details. Switching tabs clears the highlight.
@@ -240,7 +242,7 @@ Tests cover task selection, Smart/manual order, nested groups, time zones, incre
 
 Implementation follows the [Todoist API v1 documentation](https://developer.todoist.com/api/v1/): form-encoded incremental Sync, JSON Quick Add, and the task close endpoint. The app's display preferences are local to this plugin.
 
-`./tools/render-preview` regenerates the release artwork and screenshots from the real QML components with sample data. It never accesses your account.
+`./tools/render-preview` regenerates `preview.png`, `preview-quick-add.png` and the screenshots from the real QML components, with a sample service in `tools/preview/` whose requests can never reach Todoist. It renders in the stock Kanagawa theme, generated into a throwaway HOME, so it never shows your account or your theme. The desktop images need a running Hyprland session: the made-up desktop is on screen for a few seconds and never takes the keyboard. The close-ups render offscreen on the GPU.
 
 `check-bar` runs the bar widget, the panel and the task details offscreen with an image tag in every synced field and a local server, and fails if any of them asks that server for an image. A deliberately unsafe Text in the test proves it would notice. It also runs the widget the way a replacement bar such as Station hosts it, with a shell that offers no service, and checks that a click still opens the panel.
 
