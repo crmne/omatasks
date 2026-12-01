@@ -121,6 +121,7 @@ The layout follows Todoist’s [Quick Add design comparison](https://www.todoist
 - Project grouping uses the task's own project, with its section shown on the task row. Label grouping lists a task under each of its labels.
 - Today includes overdue tasks. Upcoming includes all scheduled tasks, grouped by date. **All** lists every active task, dated or not, grouped by project by default, so tasks without a date outside Inbox have a place; adding a task there sets no date. The default assignee filter is **Me and unassigned**.
 - The **Folder** filter in the display menu is a dropdown checklist of your projects, indented by level. Checking a folder checks all its subfolders, and you can uncheck any of them or check several siblings. Subprojects created later join a checked folder automatically. Each tab keeps its own selection on this machine, so a work laptop can show only work folders. A parent shows a dash when only part of its subtree is checked. The filter narrows what a tab already lists: Today and Upcoming only contain dated tasks, so a folder without any appears empty there. Uncheck everything to show all projects again.
+- To create a project, click the folder button with a plus in the panel header, type a name, and press **Enter** or **Add project**. You can also pick a color and a parent project. The new project appears in the Folder filter and in Quick Add's `#` picker right away. If Todoist refuses it, for example at your plan's project limit, the form stays open with Todoist's message.
 - The bar number counts today's and overdue tasks assigned to you or unassigned, and follows Today's Folder filter. Other panel filters and the All tab do not affect it.
 - The bar also names what to do next among today's timed tasks: one starting within 15 minutes or under way ("Call Ana · in 12m", "· until 10:30"), then one you are late on ("· 1h 30m late"), otherwise the next one today ("· at 14:30"). "+1" means another task is due now or late. Hover for the full names. When the bar is too narrow, the name is shortened, then left out ("in 12m"), so the task never runs into the next part of the bar. Once no timed task is left today, the bar shows the number. Change this under **Settings → In the bar**: **Today's count** keeps only the number, and **Icon only** hides it. A vertical bar shows the number.
 
@@ -233,18 +234,21 @@ node --test tests/*.test.cjs
 ./tests/check-drag
 ./tests/check-composer
 ./tests/check-all
+./tests/check-project
 omarchy plugin validate .
 ```
 
 Tests cover task selection, Smart/manual order, nested groups, time zones, incremental sync, request cancellation, recurring completion, retry IDs, and error handling. Reorder tests cover filtered tasks, duplicate label groups, sibling boundaries, fractional keys, batching, rollback, and retries. Text field tests cover editing, word deletion, selection, line wrapping, surrogate pairs, and clipboard cleaning, and fail if any QML file uses a Qt text input or reads the clipboard outside an explicit paste. Quick Add tests cover token boundaries, scoped pickers, escaped names, description serialization, and date precedence. Edit tests cover preserving recurring schedules, optional-field removal, project moves, deadline validation, reminder syntax, partial Sync failures, and retries. The service tests run its JavaScript methods with controlled HTTP responses; they do not modify a Todoist account. Request helper tests run `Fetch.py` against a local server and check the 16 MB response cap, an endless response, redirects, rate limits, moving past addresses that do not answer, and that failures print no request details. UI and credential-file behavior are checked in Quickshell.
 
-Implementation follows the [Todoist API v1 documentation](https://developer.todoist.com/api/v1/): form-encoded incremental Sync, JSON Quick Add, and the task close endpoint. The app's display preferences are local to this plugin.
+Implementation follows the [Todoist API v1 documentation](https://developer.todoist.com/api/v1/): form-encoded incremental Sync (including `project_add` for new projects), JSON Quick Add, and the task close endpoint. The app's display preferences are local to this plugin.
 
 `./tools/render-preview` regenerates the release artwork and screenshots from the real QML components with sample data. It never accesses your account.
 
 `check-bar` runs the bar widget, the panel and the task details offscreen with an image tag in every synced field and a local server, and fails if any of them asks that server for an image. A deliberately unsafe Text in the test proves it would notice. It also runs the widget the way a replacement bar such as Station hosts it, with a shell that offers no service, and checks that a click still opens the panel.
 
 `check-drag` runs offscreen QML interaction tests using synthetic tasks and intercepted requests. It checks clicks, keyboard navigation, multi-selection, context menus, bulk actions, deletion confirmation, drops, scrolling, scroll-position retention, and cancellation, without accessing a Todoist account. Bulk service tests cover batching, partial failures, retries, recurring completion, and account changes.
+
+`check-project` opens the New project form in the panel, types a name, and checks the `project_add` command, that the project reaches the Folder filter and Quick Add's `#` picker, and that a refused project keeps the form open, with intercepted requests and no Todoist account.
 
 `check-composer` tests both entry points, keyboard autocomplete, typed and pasted
 metadata, chip changes, description boundaries, contextual defaults, title
