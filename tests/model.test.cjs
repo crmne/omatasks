@@ -182,3 +182,34 @@ test('The keyboard cursor steps through task rows, keeps label duplicates apart 
     assert.equal(M.rowCursor(rows.find(r => r.kind === 'group')), '');
     assert.equal(M.moveCursor(rows.filter(r => r.kind !== 'task'), order[0], 1), '');
 });
+const pinProjects = [{ id: 'inbox', name: 'Inbox', inbox_project: true }, { id: 'work', name: 'Work', child_order: 1 }, { id: 'groceries', name: 'Groceries', child_order: 2 }];
+test('Pinned projects become tabs in pin order, skipping projects that are gone', () => {
+    const prefs = { pinnedProjects: ['groceries', 'gone', 'work', 'groceries', ['x'], ''] };
+    assert.deepEqual(plain(M.pinnedIds(prefs)), ['groceries', 'gone', 'work']);
+    assert.deepEqual(plain(M.pinnedTabs(prefs, pinProjects)), [
+        { id: 'project:groceries', title: 'Groceries', projectId: 'groceries' }, { id: 'project:work', title: 'Work', projectId: 'work' }]);
+    assert.deepEqual(plain(M.tabIds(prefs, pinProjects)), ['today', 'inbox', 'upcoming', 'all', 'project:groceries', 'project:work']);
+    assert.deepEqual(plain(M.pinnedTabs({ pinnedProjects: 'work' }, pinProjects)), []);
+});
+test('Pinning appends a project and pinning it again unpins it; the Inbox is not offered', () => {
+    assert.deepEqual(plain(M.togglePin({}, 'work')), ['work']);
+    assert.deepEqual(plain(M.togglePin({ pinnedProjects: ['work'] }, 'groceries')), ['work', 'groceries']);
+    assert.deepEqual(plain(M.togglePin({ pinnedProjects: ['work', 'groceries'] }, 'work')), ['groceries']);
+    assert.deepEqual(plain(M.pinOptions(pinProjects).map(n => n.id)), ['work', 'groceries']);
+});
+test('A project tab lists every active task in that project, dated or not, and adds to it', () => {
+    const tasks = [task('dated'), task('undated', { due: null }), task('future', { due: { date: '2027-01-01' } }), task('done', { checked: true }),
+        task('elsewhere', { project_id: 'groceries' }), task('child', { project_id: 'release' })];
+    const rows = M.viewRows(tasks, projects.concat(pinProjects.slice(2)), [], M.DEFAULT_VIEW, 'project:work', 'me', today);
+    assert.deepEqual(plain(rows.filter(r => r.task).map(r => r.task.id).sort()), ['dated', 'future', 'undated']);
+    assert.deepEqual(plain(rows[rows.length - 1]), { kind: 'add', key: 'add', projectId: 'work' });
+    assert.equal(M.usesSiblingOrder('project:work'), true);
+    assert.equal(M.usesSiblingOrder('today'), false);
+});
+test('The panel reopens on a pinned tab while it is pinned and its project exists', () => {
+    const prefs = { panelTab: 'project:work', pinnedProjects: ['work'] };
+    assert.equal(M.panelTab(prefs, pinProjects), 'project:work');
+    assert.equal(M.panelTab(prefs, []), 'project:work', 'kept until the first sync can check it');
+    assert.equal(M.panelTab(prefs, pinProjects.filter(p => p.id !== 'work')), 'today');
+    assert.equal(M.panelTab({ panelTab: 'project:work' }, pinProjects), 'today', 'an unpinned project has no tab');
+});

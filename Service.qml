@@ -66,7 +66,8 @@ Item {
     readonly property var sectionMap: Model.byId(sections)
     readonly property int panelWidth: Math.max(440, Math.min(1000, Number(preferences.panelWidth) || 460))
     readonly property int panelHeight: Math.max(280, Math.min(1200, Number(preferences.panelHeight) || 560))
-    readonly property string panelTab: Model.panelTab(preferences)
+    readonly property string panelTab: Model.panelTab(preferences, projects)
+    readonly property var pinnedTabs: Model.pinnedTabs(preferences, projects)
     readonly property int todayCount: Model.todayCount(tasks, projects, user.id, now, viewOptions("today").folder)
     property string stateDir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy-todoist"
 
@@ -108,8 +109,15 @@ Item {
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
     function setPanelTab(value) {
-        if (Model.VIEWS.indexOf(value) < 0 || value === preferences.panelTab) return;
+        if (Model.tabIds(preferences, projects).indexOf(value) < 0 || value === preferences.panelTab) return;
         preferences = Object.assign({}, preferences, {panelTab: value});
+        if (storageReady) settingsFile.setText(JSON.stringify(preferences));
+    }
+    // Pinned projects are tabs after Today, Inbox, Upcoming and All, in the
+    // order they were pinned. Unpinning keeps the tab's display options.
+    function togglePin(projectId) {
+        if (!projectId) return;
+        preferences = Object.assign({}, preferences, {pinnedProjects: Model.togglePin(preferences, projectId)});
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
     function setBarMode(value) {

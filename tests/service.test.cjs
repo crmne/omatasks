@@ -553,3 +553,19 @@ test('Fetch.py output parsing tolerates empty, malformed and body-less answers',
     assert.deepEqual(JSON.parse(JSON.stringify(s.Model.fetchResult('{"status":200,"retryAfter":""}\n{"a":"b\\nc"}'))), {status: 200, retryAfter: '', error: '', body: '{"a":"b\\nc"}'});
     assert.equal(s.Model.fetchResult('{"status":503}').body, '');
 });
+
+test('Pins are saved in views.json with the panel tab, and a pinned tab can be the saved tab', () => {
+    const {s} = service();
+    const saved = []; s.settingsFile = { setText(text) { saved.push(JSON.parse(text)); } };
+    s.projects = [{id: 'work', name: 'Work'}, {id: 'groceries', name: 'Groceries'}];
+    s.togglePin('groceries'); s.togglePin('work');
+    assert.deepEqual([...saved.at(-1).pinnedProjects], ['groceries', 'work']);
+    s.setPanelTab('project:work');
+    assert.equal(saved.at(-1).panelTab, 'project:work');
+    s.setPanelTab('project:unknown');
+    assert.equal(saved.at(-1).panelTab, 'project:work', 'only a pinned project is a tab');
+    s.setOption('project:work', 'sorting', 'name');
+    assert.equal(saved.at(-1)['project:work'].sorting, 'name');
+    s.togglePin('groceries');
+    assert.deepEqual([...saved.at(-1).pinnedProjects], ['work']);
+});
