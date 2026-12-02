@@ -161,7 +161,7 @@ FocusScope {
                 onClicked: { root.view = modelData.id; root.settingsOpen = false; }
             }
         }
-        Action { fontFamily: root.fontFamily; id: newProjectButton; objectName: "newProjectButton"; iconName: "newProject"; iconSize: Style.space(17); tip: "New project"; selected: projectPopup.opened; enabled: root.service.configured && root.service.loaded; onClicked: projectPopup.opened ? projectPopup.close() : projectPopup.open() }
+        Action { fontFamily: root.fontFamily; id: newProjectButton; objectName: "newProjectButton"; iconName: "newProject"; iconSize: Style.space(17); tip: "New project"; selected: projectPopup.opened; enabled: root.service.configured && root.service.loaded && !projectForm.pending; onClicked: projectPopup.opened ? projectPopup.close() : projectPopup.open() }
         Action { fontFamily: root.fontFamily; id: displayButton; objectName: "displayButton"; iconName: "display"; iconSize: Style.space(17); tip: "Display"; selected: display.opened; enabled: root.service.configured; onClicked: display.opened ? display.close() : display.open() }
         Action { fontFamily: root.fontFamily; iconName: "settings"; iconSize: Style.space(17); tip: "Settings"; selected: root.settingsOpen; onClicked: root.settingsOpen = !root.settingsOpen }
     }

@@ -41,7 +41,7 @@ ShellRoot {
             service.sent = []; service.projectRetry = null;
             service.user = {id: "me"}; service.preferences = {}; service.tasks = [];
             service.projects = [{id: "inbox", name: "Inbox", inbox_project: true}, {id: "pro", name: "Pro", child_order: 1}, {id: "perso", name: "Perso", child_order: 2}];
-            taskList.reset(); wait(50);
+            taskList.reset(); findChild(taskList, "projectPopup").contentItem.reset(); wait(50);
         }
         function popup() { return findChild(taskList, "projectPopup"); }
         function form() { return popup().contentItem; }
@@ -99,6 +99,27 @@ ShellRoot {
             verify(!form().pending);
             compare(form().message, "Maximum number of projects reached");
             compare(nameField().text, "Sixth");
+        }
+        function test_the_header_button_cannot_reset_a_pending_project() {
+            openForm();
+            type("Pending");
+            keyClick(Qt.Key_Return);
+            var button = findChild(taskList, "newProjectButton");
+            verify(form().pending); verify(!button.enabled);
+            mouseClick(button); mouseClick(button);
+            verify(popup().opened);
+            verify(form().pending);
+            compare(nameField().text, "Pending");
+            var command = service.sent[0].body.commands[0], status = {};
+            status[command.uuid] = {error: "Maximum number of projects reached"};
+            service.sent[0].callback({sync_token: "next", sync_status: status}, "", 200);
+            compare(form().message, "Maximum number of projects reached");
+            compare(nameField().text, "Pending");
+            verify(button.enabled);
+            mouseClick(button);
+            tryCompare(popup(), "opened", false);
+            openForm();
+            compare(nameField().text, "");
         }
         function test_escape_closes_the_form_and_reopening_starts_empty() {
             openForm(); type("Draft");
