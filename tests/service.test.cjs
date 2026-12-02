@@ -44,6 +44,9 @@ function service() {
     Object.assign(ctx, { Notify, notifySettings: Notify.settings({}), notifying: true, loaded: true, startedAt: 0, shownAlerts: {}, snoozed: {}, projectMap: {}, sectionMap: {},
         notifier: { running: true, write(line) { ctx.sent.push(JSON.parse(line)); } } });
     ctx.Bulk = Bulk; ctx.bulkRetry = null; ctx.taskActionFinished = () => { ctx.bulkFinished = true; };
+    const ProjectModel = vm.createContext({ Model });
+    vm.runInContext(fs.readFileSync('ui/ProjectModel.js', 'utf8').replace(/^\.import.*$/gm, ''), ProjectModel);
+    ctx.ProjectModel = ProjectModel; ctx.projectRetry = null; ctx.projectAdded = id => { ctx.addedProject = id; };
     const source = fs.readFileSync('Service.qml', 'utf8');
     const functions = [...source.matchAll(/^    function .+?\{[\s\S]*?^    \}/gm)].map(m => m[0]).join('\n');
     vm.runInContext(functions, ctx);
@@ -552,4 +555,80 @@ test('Fetch.py output parsing tolerates empty, malformed and body-less answers',
     assert.equal(s.Model.fetchResult('garbage\n{}').status, 0);
     assert.deepEqual(JSON.parse(JSON.stringify(s.Model.fetchResult('{"status":200,"retryAfter":""}\n{"a":"b\\nc"}'))), {status: 200, retryAfter: '', error: '', body: '{"a":"b\\nc"}'});
     assert.equal(s.Model.fetchResult('{"status":503}').body, '');
+});
+
+const projectFixture = () => {
+    const fixture = service();
+    fixture.s.projects = [{id: 'inbox', name: 'Inbox', inbox_project: true}, {id: 'work', name: 'Work'}];
+    return fixture;
+};
+test('A new project is sent as one project_add through Sync and is listed from the same response', () => {
+    const {s, wires} = projectFixture();
+    assert.equal(s.addProject('  Groceries  ', 'lime_green', 'work'), true);
+    assert.equal(s.saving, true);
+    assert.equal(wires[0].method, 'POST');
+    assert.equal(wires[0].url, 'https://api.todoist.com/api/v1/sync');
+    assert.equal(wires[0].headers['Content-Type'], 'application/x-www-form-urlencoded');
+    const params = new URLSearchParams(wires[0].body), [command] = commandsOf(wires[0]);
+    assert.equal(params.get('sync_token'), '*');
+    assert.ok(JSON.parse(params.get('resource_types')).includes('projects'));
+    assert.equal(command.type, 'project_add');
+    assert.deepEqual(command.args, {name: 'Groceries', color: 'lime_green', parent_id: 'work'});
+    assert.ok(command.uuid && command.temp_id && command.uuid !== command.temp_id);
+    wires[0].respond(200, {sync_token: 'next', sync_status: {[command.uuid]: 'ok'}, temp_id_mapping: {[command.temp_id]: 'new'},
+        projects: [{id: 'new', name: 'Groceries', color: 'lime_green', parent_id: 'work'}]});
+    assert.equal(s.saving, false); assert.equal(s.error, '');
+    assert.equal(s.addedProject, 'new');
+    assert.deepEqual([...s.projects.map(p => p.id)].sort(), ['inbox', 'new', 'work']);
+    assert.deepEqual(Array.from(s.Model.folderTree(s.projects), n => n.id), ['inbox', 'work', 'new']);
+    assert.equal(s.projectRetry, null);
+    assert.equal(wires.length, 1, 'the response already carried the project, so no extra sync');
+});
+test('A project name alone is enough: color and parent are left out of the command', () => {
+    const {s, wires} = projectFixture();
+    s.addProject('Work list', '', '');
+    assert.deepEqual(commandsOf(wires[0])[0].args, {name: 'Work list'});
+});
+test('Invalid project input fails before any request', () => {
+    const {s, wires} = projectFixture();
+    assert.equal(s.addProject('   ', '', ''), false);
+    assert.match(s.failed, /Enter a project name/);
+    assert.equal(s.addProject('x'.repeat(121), '', ''), false);
+    assert.equal(s.addProject('Ok', 'neon', ''), false);
+    assert.equal(s.addProject('Ok', '', 'inbox'), false, 'the Inbox cannot hold projects');
+    assert.equal(s.addProject('Ok', '', 'gone'), false);
+    assert.equal(wires.length, 0); assert.equal(s.saving, false);
+});
+test('Retrying a project after an uncertain failure reuses its UUID; a changed name is a new command', () => {
+    const {s, wires} = projectFixture();
+    s.addProject('Groceries', '', '');
+    const first = commandsOf(wires[0])[0];
+    wires[0].respond(503, {});
+    assert.equal(s.saving, false); assert.match(s.failed, /503/);
+    s.addProject('Groceries', '', '');
+    const again = commandsOf(wires[1])[0];
+    assert.equal(again.uuid, first.uuid); assert.equal(again.temp_id, first.temp_id);
+    wires[1].respond(503, {});
+    s.addProject('Groceries 2', '', '');
+    assert.notEqual(commandsOf(wires[2])[0].uuid, first.uuid);
+});
+test('A project Todoist rejects reports its error, and the next attempt is a new command', () => {
+    const {s, wires} = projectFixture();
+    s.addProject('Sixth project', '', '');
+    const first = commandsOf(wires[0])[0];
+    wires[0].respond(200, {sync_token: 'next', sync_status: {[first.uuid]: {error: 'Maximum number of projects reached', error_code: 36}}});
+    assert.equal(s.failed, 'Maximum number of projects reached');
+    assert.equal(s.error, 'Maximum number of projects reached');
+    assert.equal(s.addedProject, undefined);
+    assert.equal(s.projectRetry, null);
+    s.addProject('Sixth project', '', '');
+    assert.notEqual(commandsOf(wires[1])[0].uuid, first.uuid);
+});
+test('Changing accounts forgets a pending project retry', () => {
+    const {s, wires} = projectFixture();
+    s.addProject('Groceries', '', '');
+    wires[0].respond(503, {});
+    assert.ok(s.projectRetry);
+    s.applyToken('');
+    assert.equal(s.projectRetry, null);
 });
