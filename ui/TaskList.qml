@@ -29,11 +29,11 @@ FocusScope {
     property real dragY: 0
     property real dropY: 0
     readonly property bool dragging: dragIndex >= 0
-    readonly property var viewTabs: Model.VIEWS
+    readonly property var viewTabs: Model.VIEWS.concat(service.pinnedTabs.map(function(t) { return t.id; }))
     readonly property var options: service.viewOptions(view)
     readonly property var rows: dragRows || heldRows || Model.viewRows(service.tasks, service.projects, service.collaborators, options, view, service.user.id, service.now)
     readonly property bool setupVisible: !service.configured || settingsOpen
-    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + status.height + selectionBar.height + Style.space(8)))
+    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || projectPopup.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + pinnedBar.height + status.height + selectionBar.height + Style.space(8)))
     signal closeRequested()
 
     function updateListModel() {
@@ -72,7 +72,7 @@ FocusScope {
         taskMenu.open();
     }
     // Opens on the tab it was left on, which the service keeps across restarts.
-    function reset() { clearSelection(); cursor = ""; view = service.panelTab; settingsOpen = false; display.close(); details.close(); }
+    function reset() { clearSelection(); cursor = ""; view = service.panelTab; settingsOpen = false; display.close(); if (!projectForm.pending && !projectForm.message) projectPopup.close(); details.close(); }
     function showTask(task) { clearSelection(); selectedTask = task; details.open(); }
     function startDrag(index, point) {
         if (service.saving || composerKey || setupVisible || selectedIds.length) return;
@@ -112,17 +112,17 @@ FocusScope {
         if (target) service.reorderTasks(view, String(source.task.id), String(target.task.id), after, source.groupKey);
         cancelDrag();
     }
-    Keys.onEscapePressed: { if (dragging) cancelDrag(); else if (taskMenu.visible) { if (!taskMenu.busy) taskMenu.close(); } else if (display.opened) display.close(); else if (details.opened && detailLoader.item) detailLoader.item.dismissEditor(); else if (composerKey) composerKey = ""; else if (selectedIds.length) clearSelection(); else if (settingsOpen) settingsOpen = false; else closeRequested(); }
+    Keys.onEscapePressed: { if (dragging) cancelDrag(); else if (taskMenu.visible) { if (!taskMenu.busy) taskMenu.close(); } else if (display.opened) display.close(); else if (projectPopup.opened) { if (!projectForm.pending) projectPopup.close(); } else if (details.opened && detailLoader.item) detailLoader.item.dismissEditor(); else if (composerKey) composerKey = ""; else if (selectedIds.length) clearSelection(); else if (settingsOpen) settingsOpen = false; else closeRequested(); }
     Keys.onPressed: function(event) {
         if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_Tab) {
             if (!dragging) view = viewTabs[(viewTabs.indexOf(view) + (event.modifiers & Qt.ShiftModifier ? viewTabs.length - 1 : 1)) % viewTabs.length]; event.accepted = true;
         }
-        if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_A && !dragging && !composerKey && !details.visible && !display.visible && !taskMenu.visible && !setupVisible) {
+        if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_A && !dragging && !composerKey && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible) {
             selectedIds = Bulk.visibleIds(rows); event.accepted = true;
         }
         // j/k or Down/Up move the cursor through the tasks, and Enter or Space
         // opens the one under it. Editors, menus and popups keep their keys.
-        var browsing = !dragging && !composerKey && !details.visible && !display.visible && !taskMenu.visible && !setupVisible
+        var browsing = !dragging && !composerKey && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible
             && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
         if (!browsing || event.accepted) return;
         var down = event.key === Qt.Key_Down || event.text === "j", up = event.key === Qt.Key_Up || event.text === "k";
@@ -134,6 +134,9 @@ FocusScope {
             showTask(rows[cursorIndex].task); event.accepted = true;
         }
     }
+    // An unpinned or deleted project's tab closes; the panel returns to Today.
+    // Deferred, since saving the tab changes the preferences the tabs come from.
+    onViewTabsChanged: Qt.callLater(function() { if (root.service.loaded && root.viewTabs.indexOf(root.view) < 0) root.view = "today"; })
     onViewChanged: { service.setPanelTab(view); cursor = ""; cancelDrag(); clearSelection(); composerKey = ""; list.positionViewAtBeginning(); }
     onSetupVisibleChanged: if (setupVisible) { cancelDrag(); clearSelection(); }
     onVisibleChanged: if (!visible) { cancelDrag(); clearSelection(); }
@@ -161,12 +164,37 @@ FocusScope {
                 onClicked: { root.view = modelData.id; root.settingsOpen = false; }
             }
         }
+        Action { fontFamily: root.fontFamily; id: newProjectButton; objectName: "newProjectButton"; iconName: "newProject"; iconSize: Style.space(17); tip: "New project"; selected: projectPopup.opened; enabled: root.service.configured && root.service.loaded && !projectForm.pending; onClicked: projectPopup.opened ? projectPopup.close() : projectPopup.open() }
         Action { fontFamily: root.fontFamily; id: displayButton; objectName: "displayButton"; iconName: "display"; iconSize: Style.space(17); tip: "Display"; selected: display.opened; enabled: root.service.configured; onClicked: display.opened ? display.close() : display.open() }
         Action { fontFamily: root.fontFamily; iconName: "settings"; iconSize: Style.space(17); tip: "Settings"; selected: root.settingsOpen; onClicked: root.settingsOpen = !root.settingsOpen }
     }
+    // Pinned projects, after the fixed tabs, in a row of their own so the
+    // fixed tabs keep their width however many projects are pinned.
+    Flow {
+        id: pinnedBar
+        objectName: "pinnedTabs"
+        anchors.top: header.bottom; anchors.topMargin: visible ? Style.space(4) : 0
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        visible: root.service.pinnedTabs.length > 0
+        spacing: Style.space(2)
+        Repeater {
+            model: root.service.pinnedTabs
+            Action { fontFamily: root.fontFamily;
+                required property var modelData
+                objectName: "viewTab_" + modelData.id
+                maximumWidth: pinnedBar.width
+                text: "#  " + modelData.title
+                bold: true
+                tip: modelData.title
+                selected: root.view === modelData.id && !root.settingsOpen
+                onClicked: { root.view = modelData.id; root.settingsOpen = false; }
+            }
+        }
+    }
     ColumnLayout {
         id: status
-        anchors.top: header.bottom; anchors.topMargin: visible ? Style.space(10) : 0
+        anchors.top: pinnedBar.bottom; anchors.topMargin: visible ? Style.space(10) : 0
         width: parent.width
         height: visible ? implicitHeight + Style.space(8) : 0
         visible: statusText.text !== ""
@@ -351,9 +379,28 @@ FocusScope {
         }
     }
     C.Popup {
+        id: projectPopup
+        objectName: "projectPopup"
+        parent: newProjectButton
+        x: newProjectButton.width - width; y: newProjectButton.height + Style.space(8)
+        width: Math.min(root.width, Style.space(340))
+        height: Math.min(root.height - y, projectForm.implicitHeight + padding * 2)
+        padding: Style.space(16)
+        focus: true
+        closePolicy: projectForm.pending ? C.Popup.NoAutoClose : C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutsideParent
+        background: Rectangle { color: Commons.Color.popups.background; border.width: 1; border.color: Commons.Color.popups.border; radius: Style.cornerRadius }
+        onOpened: { display.close(); projectForm.reset(); projectForm.focusName(); }
+        contentItem: ProjectForm {
+            id: projectForm
+            service: root.service
+            onFinished: projectPopup.close()
+            onCancelled: projectPopup.close()
+        }
+    }
+    C.Popup {
         id: details
         objectName: "taskDetailsPopup"
-        x: 0; y: header.height + Style.space(8)
+        x: 0; y: pinnedBar.y + pinnedBar.height + Style.space(8)
         width: root.width
         height: Math.min(root.height - y, (detailLoader.item ? detailLoader.item.implicitHeight : 0) + padding * 2)
         padding: Style.space(16); focus: true

@@ -9,6 +9,7 @@ import "ui/BulkModel.js" as Bulk
 import "Bridge.js" as Bridge
 import "ui/NotifyModel.js" as Notify
 import "ui/BarModel.js" as Bar
+import "ui/ProjectModel.js" as ProjectModel
 
 Item {
     id: root
@@ -40,6 +41,7 @@ Item {
     property var reorderCache: ({})
     property var pendingReorder: null
     property var bulkRetry: null
+    property var projectRetry: null
     property int generation: 0
     property real lastSync: 0
     property real retryAfter: 0
@@ -66,7 +68,8 @@ Item {
     readonly property var sectionMap: Model.byId(sections)
     readonly property int panelWidth: Math.max(440, Math.min(1000, Number(preferences.panelWidth) || 460))
     readonly property int panelHeight: Math.max(280, Math.min(1200, Number(preferences.panelHeight) || 560))
-    readonly property string panelTab: Model.panelTab(preferences)
+    readonly property string panelTab: Model.panelTab(preferences, projects)
+    readonly property var pinnedTabs: Model.pinnedTabs(preferences, projects)
     readonly property int todayCount: Model.todayCount(tasks, projects, user.id, now, viewOptions("today").folder)
     property string stateDir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy-todoist"
 
@@ -76,6 +79,7 @@ Item {
     signal connected()
     signal operationFailed(string message)
     signal taskActionFinished()
+    signal projectAdded(string projectId)
 
     function registerWidget(widget) { if (widgets.indexOf(widget) < 0) widgets = widgets.concat([widget]); }
     function unregisterWidget(widget) { widgets = widgets.filter(function(w) { return w !== widget; }); }
@@ -108,8 +112,21 @@ Item {
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
     function setPanelTab(value) {
-        if (Model.VIEWS.indexOf(value) < 0 || value === preferences.panelTab) return;
+        if (Model.tabIds(preferences, projects).indexOf(value) < 0 || value === preferences.panelTab) return;
         preferences = Object.assign({}, preferences, {panelTab: value});
+        if (storageReady) settingsFile.setText(JSON.stringify(preferences));
+    }
+    // Pinned projects are tabs after Today, Inbox, Upcoming and All, in the
+    // order they were pinned. Unpinning keeps the tab's display options.
+    function togglePin(projectId) {
+        if (!projectId) return;
+        preferences = Object.assign({}, preferences, {pinnedProjects: Model.togglePin(preferences, projectId)});
+        if (storageReady) settingsFile.setText(JSON.stringify(preferences));
+    }
+    readonly property string barIcon: Bar.icon(preferences.barIcon).value
+    function setBarIcon(value) {
+        if (Bar.icon(value).value !== value) return;
+        preferences = Object.assign({}, preferences, {barIcon: value});
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
     function setBarMode(value) {
@@ -152,6 +169,7 @@ Item {
         completionIds = {};
         reorderCache = {};
         bulkRetry = null;
+        projectRetry = null;
         if (configured) refresh();
     }
     function connectToken(value) {
@@ -321,6 +339,36 @@ Item {
                 error = message; operationFailed(message); return;
             }
             error = ""; taskUpdated(String(taskId));
+            if (!data.sync_token) refresh();
+        });
+        return true;
+    }
+    // project_add through the same Sync call as task edits, so the new project
+    // arrives with the response and reaches the folder list and Quick Add's #
+    // picker at once. Retrying the same project after an uncertain failure
+    // reuses its command UUID, so Todoist creates it only once.
+    function addProject(name, color, parentId) {
+        if (!configured || saving || connecting || Date.now() < retryAfter) return false;
+        var args;
+        try { args = ProjectModel.addArgs(projects, name, color, parentId); }
+        catch (e) { error = e.message; operationFailed(error); return false; }
+        if (!beginWrite()) return false;
+        var signature = JSON.stringify(args);
+        if (!projectRetry || projectRetry.signature !== signature) projectRetry = {signature: signature, uuid: Model.uuid(), tempId: Model.uuid()};
+        var command = {type: "project_add", uuid: projectRetry.uuid, temp_id: projectRetry.tempId, args: args};
+        request("POST", "/sync", {sync_token: syncToken, resource_types: ["items", "projects", "sections", "labels", "user", "collaborators", "reminders", "completed_info"], commands: [command]}, token, function(data, message) {
+            saving = false;
+            if (message) { error = message; operationFailed(message); return; }
+            var result = (data && data.sync_status || {})[command.uuid];
+            if (data && data.sync_token) ingest(data);
+            if (result !== "ok") {
+                // Todoist answered, so the command was not applied: a retry is a new command.
+                if (result && result.error) projectRetry = null;
+                error = result && result.error ? result.error : "Todoist did not confirm the new project. Please retry.";
+                operationFailed(error); return;
+            }
+            projectRetry = null; error = "";
+            projectAdded(String((data.temp_id_mapping || {})[command.temp_id] || ""));
             if (!data.sync_token) refresh();
         });
         return true;

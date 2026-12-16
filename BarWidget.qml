@@ -52,7 +52,7 @@ Panel {
         textRoom = Math.max(0, label.width + Bar.sectionGap(region, boxes) - Style.space(16));
     }
     Timer { interval: 2000; running: root.service !== null && root.service.barText !== "" && !button.vertical; repeat: true; triggeredOnStart: true; onTriggered: root.measureRoom() }
-    onOpenedChanged: if (opened && service) { taskList.reset(); if (Date.now() - service.lastSync > 15000) service.refresh(); }
+    onOpenedChanged: if (opened && service) { if (taskList.item) taskList.item.reset(); if (Date.now() - service.lastSync > 15000) service.refresh(); }
 
     WidgetButton {
         id: button
@@ -78,7 +78,15 @@ Panel {
             // its line box, and the size of Omarchy's other bar icons.
             verticalItemAlignment: Grid.AlignVCenter
             horizontalItemAlignment: Grid.AlignHCenter
-            Tasks.TodoistIcon { objectName: "barIcon"; color: button.foreground; width: Style.bar.iconSize; height: width }
+            Text {
+                textFormat: Text.PlainText
+                visible: text !== ""
+                text: Bar.icon(root.service && root.service.barIcon).glyph
+                font.family: Style.font.family
+                font.pixelSize: Style.bar.iconFont
+                color: button.foreground
+            }
+            Tasks.TodoistIcon { objectName: "barIcon"; visible: !Bar.icon(root.service && root.service.barIcon).glyph; color: button.foreground; width: Style.bar.iconSize; height: width }
             Row {
                 id: label
                 objectName: "barReadout"
@@ -96,7 +104,7 @@ Panel {
                 Text {
                     objectName: "barTitle"
                     visible: label.stage === "full" || label.stage === "short"
-                    width: label.stage === "full" ? implicitWidth : Math.max(0, root.textRoom - separatorMetrics.advanceWidth - detailMetrics.advanceWidth)
+                    width: label.stage === "full" ? Math.ceil(titleMetrics.advanceWidth) : Math.max(0, root.textRoom - separatorMetrics.advanceWidth - detailMetrics.advanceWidth)
                     text: root.service ? root.service.barTitle : ""
                     // A task name is someone's text, not markup: Qt's default
                     // AutoText would fetch the image in a name like <img src=...>.
@@ -125,14 +133,17 @@ Panel {
         objectName: "taskPanel"
         anchorItem: root; owner: root; bar: root.bar
         open: root.opened && root.service !== null
-        focusTarget: taskList
+        focusTarget: taskList.item
         contentWidth: fittedContentWidth(Style.space(root.service ? root.service.panelWidth : 460))
-        contentHeight: fittedContentHeight(taskList.preferredHeight, Style.space(root.service ? root.service.panelHeight : 560))
-        Tasks.TaskList {
+        contentHeight: fittedContentHeight(taskList.item ? taskList.item.preferredHeight : 0, Style.space(root.service ? root.service.panelHeight : 560))
+        Loader {
             id: taskList
             anchors.fill: parent
-            service: root.service
-            onCloseRequested: root.close()
+            active: !!root.service
+            sourceComponent: Tasks.TaskList {
+                service: root.service
+                onCloseRequested: root.close()
+            }
         }
     }
 }

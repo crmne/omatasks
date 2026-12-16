@@ -58,7 +58,7 @@ ColumnLayout {
     readonly property var typedDate: parsed.tokens.filter(function(t) { return t.kind === "due"; }).slice(-1)[0] || null
     readonly property string shownDate: typedDate ? /^no (?:due )?date$/i.test(typedDate.value) ? "" : typedDate.value : due
     readonly property bool dark: Commons.Color.popups.background.r * 0.299 + Commons.Color.popups.background.g * 0.587 + Commons.Color.popups.background.b * 0.114 < 0.5
-    onParsedChanged: Qt.callLater(updateHighlights)
+    onParsedChanged: highlightTimer.restart()
     // A field's own edits drop its binding, so later changes are copied in.
     onDurationChanged: if (durationField.text !== duration) durationField.text = duration
     signal finished()
@@ -176,7 +176,8 @@ ColumnLayout {
         });
         return rects;
     }
-    function updateHighlights() { highlightSpans = highlightRects(); }
+    // A queued refresh must expire with its composer when a tab closes.
+    Timer { id: highlightTimer; interval: 0; onTriggered: root.highlightSpans = root.highlightRects() }
     function setDate(value) {
         removeTyped("due");
         due = value;
@@ -262,11 +263,11 @@ ColumnLayout {
             }
         }
         enabled: !root.submitting
-        onTextChanged: { root.updateToken(); Qt.callLater(root.updateHighlights); }
+        onTextChanged: { root.updateToken(); highlightTimer.restart(); }
         onCursorPositionChanged: root.updateToken()
-        onContentHeightChanged: Qt.callLater(root.updateHighlights)
-        onWidthChanged: Qt.callLater(root.updateHighlights)
-        onFontChanged: Qt.callLater(root.updateHighlights)
+        onContentHeightChanged: highlightTimer.restart()
+        onWidthChanged: highlightTimer.restart()
+        onFontChanged: highlightTimer.restart()
         // Shift+Enter falls through to the field and starts a new line.
         onKeyPressed: function(event) {
             root.handleKey(event);

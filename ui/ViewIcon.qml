@@ -25,6 +25,9 @@ Item {
             } else if (root.name === "display") {
                 c.strokeRect(4, 3, 16, 18);
                 for (var row = 7; row <= 17; row += 5) { c.beginPath(); c.moveTo(8, row); c.lineTo(16, row); c.stroke(); }
+            } else if (root.name === "newProject") {
+                c.beginPath(); c.moveTo(3, 5); c.lineTo(9, 5); c.lineTo(11, 7.5); c.lineTo(21, 7.5); c.lineTo(21, 20); c.lineTo(3, 20); c.closePath(); c.stroke();
+                c.beginPath(); c.moveTo(12, 10.5); c.lineTo(12, 17); c.moveTo(8.75, 13.75); c.lineTo(15.25, 13.75); c.stroke();
             } else if (root.name === "settings") {
                 c.beginPath();
                 for (var i = 0; i < 48; i++) { var a = i * Math.PI / 24, r = (i % 6 === 0 || i % 6 === 5) ? 7.5 : 10; var px = 12 + Math.cos(a) * r, py = 12 + Math.sin(a) * r; if (!i) c.moveTo(px, py); else c.lineTo(px, py); }

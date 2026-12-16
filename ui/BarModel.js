@@ -3,6 +3,30 @@
 // What the bar shows beside the Todoist icon. "task" names what to do next
 // among today's timed tasks and falls back to today's count once none is
 // left; "count" keeps the count and "icon" shows the icon alone.
+var ICONS = [
+    {value: "todoist", label: "Todoist", glyph: ""},
+    {value: "box", label: "Checkbox", glyph: "󰄲"},
+    {value: "circle", label: "Check circle", glyph: "󰗠"},
+    {value: "check", label: "Check mark", glyph: "✓"},
+    {value: "list", label: "Task list", glyph: "☷"},
+    {value: "square", label: "Empty square", glyph: "□"},
+    {value: "ring", label: "Open circle", glyph: "○"},
+    {value: "star", label: "Priority star", glyph: "☆"},
+    {value: "flag", label: "Task flag", glyph: "⚐"},
+    {value: "clock", label: "Time clock", glyph: "◷"}
+];
+function icon(value) {
+    return ICONS.find(function(entry) { return entry.value === value; }) || ICONS[0];
+}
+function iconOptions(query) {
+    var needle = String(query || "").trim().toLowerCase();
+    return ICONS.filter(function(entry) {
+        return entry.label.toLowerCase().indexOf(needle) >= 0;
+    }).map(function(entry) {
+        return {value: entry.value, label: entry.glyph ? entry.glyph + "  " + entry.label : entry.label};
+    });
+}
+
 var MODES = ["task", "count", "icon"];
 var LEAD_MS = 15 * 60000;
 // How long a task without a duration stays in the bar after its time.

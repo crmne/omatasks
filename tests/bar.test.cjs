@@ -105,3 +105,16 @@ test('Every Text in the plugin is plain text, so synced text cannot load anythin
     }
     assert.ok(found >= 8, `only ${found} Text items found`);
 });
+
+test('Bar icon options have stable keys and unknown settings keep the Todoist logo', () => {
+    const options = B.iconOptions();
+    assert.equal(B.iconOptions("  STar ")[0].value, "star");
+    assert.equal(B.iconOptions("unknown").length, 0);
+    assert.equal(new Set(options.map(option => option.value)).size, options.length);
+    assert.equal(B.icon(undefined).value, 'todoist');
+    assert.equal(B.icon('unknown').glyph, '');
+    for (const option of options.slice(1)) {
+        const entry = B.icon(option.value);
+        assert.ok(entry.glyph && option.label.includes(entry.glyph) && option.label.includes(entry.label));
+    }
+});

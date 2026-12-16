@@ -1,4 +1,5 @@
 import QtQuick
+import "BarModel.js" as Bar
 import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
@@ -36,6 +37,33 @@ ColumnLayout {
                 value: root.service.barMode
                 options: [{value: "task", label: "Next task"}, {value: "count", label: "Today’s count"}, {value: "icon", label: "Icon only"}]
                 onChanged: function(value) { root.service.setBarMode(value); }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Bar icon" }
+            KeyField {
+                id: iconSearch
+                Layout.preferredWidth: Style.space(116)
+                font.family: root.fontFamily
+                placeholderText: "Find icon"
+                Accessible.name: "Find bar icon"
+                readonly property var matches: Bar.iconOptions(text)
+                onAccepted: {
+                    if (matches.length) {
+                        root.service.setBarIcon(matches[0].value);
+                        text = "";
+                    }
+                }
+            }
+            UI.Dropdown {
+                objectName: "barIconPicker"
+                Layout.preferredWidth: Style.space(190)
+                showLabel: false; fontFamily: root.fontFamily
+                enabled: iconSearch.matches.length > 0
+                value: iconSearch.text.trim() ? (enabled ? iconSearch.matches[0].value : "") : (root.service.barIcon || "todoist")
+                options: iconSearch.matches
+                onChanged: function(value) { root.service.setBarIcon(value); iconSearch.text = ""; }
             }
         }
         Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Today’s next timed task: one due now first, then one you are late on. Today’s count once none is left."; font.pixelSize: Style.font.bodySmall; opacity: 0.5; wrapMode: Text.WordWrap; elide: Text.ElideNone; visible: root.service.barMode === "task" }
