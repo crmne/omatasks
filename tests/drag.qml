@@ -137,6 +137,23 @@ ShellRoot {
             keyClick(Qt.Key_Escape); mouseRelease(source, point.x, point.y + 30); wait(80);
             compare(Quickshell.clipboardText, "");
         }
+        function test_details_copy_the_id_from_the_row_and_the_fixed_button() {
+            mouseClick(findChild(taskList, "taskPointer_3"), 65, 12); wait(150);
+            var popup = findChild(taskList, "taskDetailsPopup");
+            var button = findChild(popup.contentItem, "copyTaskIdButton"), tag = findChild(popup.contentItem, "detailTaskId");
+            compare(tag.text, "⧉ 3");
+            // Just under the inner width of a 440px panel, the minimum.
+            taskList.anchors.rightMargin = 18 + taskList.width - 404; wait(100);
+            compare(taskList.width, 404);
+            var footer = button.parent;
+            verify(footer.implicitWidth <= footer.width, "The buttons fit the minimum panel width: " + footer.implicitWidth + " <= " + footer.width);
+            taskList.anchors.rightMargin = 18; wait(50);
+            Quickshell.clipboardText = "";
+            mouseClick(button); compare(Quickshell.clipboardText, "3"); compare(button.text, "✓ Copied");
+            Quickshell.clipboardText = "";
+            mouseClick(tag); compare(Quickshell.clipboardText, "3");
+            verify(popup.opened);
+        }
         function test_click_opens_details() {
             mouseClick(findChild(taskList, "taskPointer_0"), 65, 12); wait(80);
             verify(findChild(taskList, "taskDetailsPopup").opened);
