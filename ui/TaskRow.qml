@@ -76,6 +76,7 @@ Item {
             if (moved) return;
             if (mouse.button === Qt.RightButton) root.contextRequested(root.task, mouse.x, mouse.y);
             else if (mouse.modifiers & Qt.ControlModifier) root.selectionToggled(root.task);
+            else if (idTag.contains(mapToItem(idTag, mouse.x, mouse.y))) idTag.copy();
             else root.activated(root.task);
         }
     }
@@ -119,7 +120,7 @@ Item {
             height: Style.space(16)
             Row {
                 anchors.left: parent.left
-                anchors.right: project.left
+                anchors.right: idTag.left
                 anchors.rightMargin: Style.space(8)
                 height: parent.height
                 spacing: Style.space(6)
@@ -129,10 +130,21 @@ Item {
                     Label { font.family: root.fontFamily; required property var modelData; text: modelData.text; color: modelData.color; font.pixelSize: Style.font.bodySmall; anchors.verticalCenter: parent.verticalCenter }
                 }
             }
+            CopyId { font.family: root.fontFamily;
+                id: idTag
+                objectName: "taskId_" + root.task.id
+                anchors.right: project.left
+                anchors.rightMargin: Style.space(8)
+                height: parent.height
+                taskId: String(root.task.id)
+                shortened: true
+                font.pixelSize: Style.font.bodySmall
+                opacity: hovered || copied ? 1 : 0.55
+            }
             Label { font.family: root.fontFamily;
                 id: project
                 anchors.right: parent.right
-                width: Math.min(implicitWidth, parent.width * (root.metadata.length ? 0.4 : 0.85))
+                width: Math.min(implicitWidth, root.metadata.length ? parent.width * 0.4 : parent.width - idTag.width - Style.space(8))
                 text: root.projectText + "  #"
                 horizontalAlignment: Text.AlignRight
                 font.pixelSize: Style.font.bodySmall
@@ -141,5 +153,5 @@ Item {
         }
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Commons.Color.popups.text; opacity: 0.09 }
-    Tip { fontFamily: root.fontFamily; visible: hover.hovered && !root.listDragging && !root.selected; text: root.projectText + (root.task.description ? "\n" + Model.plain(root.task.description) : ""); delay: 1200 }
+    Tip { fontFamily: root.fontFamily; visible: hover.hovered && !idTag.hovered && !root.listDragging && !root.selected; text: root.projectText + (root.task.description ? "\n" + Model.plain(root.task.description) : ""); delay: 1200 }
 }
