@@ -94,17 +94,19 @@ Panel {
                 onWidthChanged: Qt.callLater(root.measureRoom)
                 // A vertical bar has no room for a task name. When the name
                 // does not fit, it is shortened, then dropped, then the count shows.
+                readonly property bool hasDetail: root.service !== null && root.service.barDetail !== ""
                 readonly property string stage: {
                     if (!root.service || root.service.barText === "" || button.vertical) return "count";
-                    var detail = detailMetrics.advanceWidth;
-                    if (root.textRoom >= titleMetrics.advanceWidth + separatorMetrics.advanceWidth + detail) return "full";
-                    if (root.textRoom >= shortMetrics.advanceWidth + separatorMetrics.advanceWidth + detail) return "short";
-                    return root.textRoom >= detail ? "detail" : "count";
+                    var detail = hasDetail ? detailMetrics.advanceWidth : 0;
+                    var sep = hasDetail ? separatorMetrics.advanceWidth : 0;
+                    if (root.textRoom >= titleMetrics.advanceWidth + sep + detail) return "full";
+                    if (root.textRoom >= shortMetrics.advanceWidth + sep + detail) return "short";
+                    return hasDetail && root.textRoom >= detail ? "detail" : "count";
                 }
                 Text {
                     objectName: "barTitle"
                     visible: label.stage === "full" || label.stage === "short"
-                    width: label.stage === "full" ? Math.ceil(titleMetrics.advanceWidth) : Math.max(0, root.textRoom - separatorMetrics.advanceWidth - detailMetrics.advanceWidth)
+                    width: label.stage === "full" ? Math.ceil(titleMetrics.advanceWidth) : Math.max(0, root.textRoom - (label.hasDetail ? separatorMetrics.advanceWidth + detailMetrics.advanceWidth : 0))
                     text: root.service ? root.service.barTitle : ""
                     // A task name is someone's text, not markup: Qt's default
                     // AutoText would fetch the image in a name like <img src=...>.
@@ -115,8 +117,10 @@ Panel {
                 }
                 Text {
                     objectName: "barDetail"
+                    visible: text !== ""
                     textFormat: Text.PlainText
                     text: !root.service ? "" : label.stage === "count" ? root.service.todayCount
+                        : !label.hasDetail ? ""
                         : (label.stage === "detail" ? "" : separatorMetrics.text) + root.service.barDetail
                     font.family: button.fontFamily; font.pixelSize: button.fontSize
                     color: button.foreground

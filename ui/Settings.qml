@@ -66,7 +66,7 @@ ColumnLayout {
                 onChanged: function(value) { root.service.setBarIcon(value); iconSearch.text = ""; }
             }
         }
-        Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Today’s next timed task: one due now first, then one you are late on. Today’s count once none is left."; font.pixelSize: Style.font.bodySmall; opacity: 0.5; wrapMode: Text.WordWrap; elide: Text.ElideNone; visible: root.service.barMode === "task" }
+        Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Today’s next task: timed tasks first, then untimed tasks due today or overdue. Today’s count once none is left."; font.pixelSize: Style.font.bodySmall; opacity: 0.5; wrapMode: Text.WordWrap; elide: Text.ElideNone; visible: root.service.barMode === "task" }
     }
     Rectangle { visible: root.service.configured; Layout.fillWidth: true; height: 1; color: Commons.Color.popups.text; opacity: 0.12 }
     ColumnLayout {

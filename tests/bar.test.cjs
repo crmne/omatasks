@@ -30,15 +30,26 @@ test('An imminent task comes before one under way, with a count of the rest', ()
     assert.equal(shown('task', tasks, at(9, 50)), 'Call Ana · in 10m  +1');
 });
 
-test('Today’s next timed task is named when nothing is due now; count and icon name none', () => {
-    const tasks = [timed('Lunch', 13), { id: 'untimed', content: 'untimed', due: { date: '2026-10-21' } }, timed('Other person', 12, 0, { responsible_uid: 'other' }), timed('Tomorrow', 9, 0, { due: { date: '2026-10-22T09:00:00' } })];
+test('Today’s next timed task is named first, then untimed tasks due today or overdue; count and icon name none', () => {
+    const tasks = [timed('Lunch', 13), { id: 'untimed', content: 'Buy milk', priority: 1, due: { date: '2026-10-21' } }, timed('Other person', 12, 0, { responsible_uid: 'other' }), timed('Tomorrow', 9, 0, { due: { date: '2026-10-22T09:00:00' } })];
     assert.equal(shown('task', tasks, at(9)), 'Lunch · at 13:00');
-    assert.equal(shown('task', [tasks[1], tasks[3]], at(9)), '');
+    assert.equal(shown('task', [tasks[1], tasks[3]], at(9)), 'Buy milk');
+    assert.equal(shown('task', [tasks[3]], at(9)), '');
     assert.equal(shown('count', tasks, at(12, 50)), '');
     assert.equal(shown('icon', tasks, at(12, 50)), '');
     assert.equal(B.mode('bogus'), 'task');
     assert.equal(B.mode('soon'), 'task');
     assert.equal(B.mode('next'), 'task');
+});
+
+test('Multiple untimed tasks show the highest-priority or overdue one first with a count of the rest', () => {
+    const low = { id: '1', content: 'Low task', priority: 1, due: { date: '2026-10-21' } };
+    const high = { id: '2', content: 'High task', priority: 4, due: { date: '2026-10-21' } };
+    const overdue = { id: '3', content: 'Overdue task', priority: 1, due: { date: '2026-10-20' } };
+    assert.equal(shown('task', [low, high], at(9)), 'High task · +1');
+    assert.equal(B.tooltip(B.selection('task', [low, high], 'me', at(9)), at(9)), 'High task\nLow task');
+    assert.equal(shown('task', [low, overdue], at(9)), 'Overdue task · overdue  +1');
+    assert.equal(B.tooltip(B.selection('task', [low, overdue], 'me', at(9)), at(9)), 'Overdue task · overdue\nLow task');
 });
 
 test('Long names are shortened for the bar but not the tooltip', () => {

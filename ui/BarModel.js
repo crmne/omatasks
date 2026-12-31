@@ -1,8 +1,9 @@
 .import "../Model.js" as Model
 
 // What the bar shows beside the Todoist icon. "task" names what to do next
-// among today's timed tasks and falls back to today's count once none is
-// left; "count" keeps the count and "icon" shows the icon alone.
+// among today's tasks (timed tasks first, then untimed tasks due today or
+// overdue) and falls back to today's count once none is left; "count" keeps
+// the count and "icon" shows the icon alone.
 var ICONS = [
     {value: "todoist", label: "Todoist", glyph: ""},
     {value: "box", label: "Checkbox", glyph: "󰄲"},
@@ -43,26 +44,39 @@ function span(task) {
     return {start: due.getTime(), end: due.getTime() + (minutes > 0 ? minutes * 60000 : OPEN_MS), timed: minutes > 0};
 }
 
-// The timed tasks to name now: one starting within the lead first, then one
-// under way, ending soonest first, then today's that are late, oldest first.
-// With none of those, today's next timed task.
+// The tasks to name now: a timed task starting within the lead first, then one
+// under way (ending soonest first), then today's timed tasks that are late
+// (oldest first). With none of those, today's next timed task, and finally
+// today's or overdue untimed tasks in Today's smart order.
 function selection(barMode, tasks, userId, nowMs) {
     if (barMode !== "task") return [];
-    var open = [], today = Model.dateKey(new Date(nowMs)), next = null;
+    var open = [], untimed = [], today = Model.dateKey(new Date(nowMs)), next = null;
     tasks.forEach(function(task) {
-        var s = mine(task, userId) ? span(task) : null;
-        if (!s) return;
-        if (nowMs >= s.start - LEAD_MS && nowMs < s.end) open.push({task: task, span: s, rank: s.start > nowMs ? 1 : 2, order: s.start > nowMs ? s.start : s.end});
-        else if (nowMs >= s.end && Model.dateKey(new Date(s.start)) === today) open.push({task: task, span: s, rank: 3, order: s.start});
-        else if (s.start > nowMs && Model.dateKey(new Date(s.start)) === today && (!next || s.start < next.span.start)) next = {task: task, span: s};
+        if (!mine(task, userId)) return;
+        var s = span(task);
+        if (s) {
+            if (nowMs >= s.start - LEAD_MS && nowMs < s.end) open.push({task: task, span: s, rank: s.start > nowMs ? 1 : 2, order: s.start > nowMs ? s.start : s.end});
+            else if (nowMs >= s.end && Model.dateKey(new Date(s.start)) === today) open.push({task: task, span: s, rank: 3, order: s.start});
+            else if (s.start > nowMs && Model.dateKey(new Date(s.start)) === today && (!next || s.start < next.span.start)) next = {task: task, span: s};
+        } else {
+            var day = Model.scheduledDay(task);
+            if (day && day <= today) untimed.push(task);
+        }
     });
     open.sort(function(a, b) { return a.rank - b.rank || a.order - b.order; });
-    if (open.length === 0 && next) return [next];
-    return open;
+    if (open.length > 0) return open;
+    if (next) return [next];
+    if (untimed.length > 0) {
+        return Model.sortTasks(untimed, "smart", "today", {}, {}).map(function(task) {
+            return {task: task, span: null, overdue: Model.scheduledDay(task) < today};
+        });
+    }
+    return [];
 }
 
 function when(entry, nowMs) {
     var s = entry.span;
+    if (!s) return entry.overdue ? "overdue" : "";
     if (nowMs < s.start) {
         var minutes = Math.round((s.start - nowMs) / 60000);
         return minutes <= 0 ? "now" : minutes < 60 ? "in " + minutes + "m" : "at " + Model.clockText(new Date(s.start));
@@ -81,17 +95,24 @@ function title(list) {
     var text = Model.plain(list[0].task.content);
     return text.length > TITLE_LIMIT ? text.substr(0, TITLE_LIMIT - 1).replace(/\s+$/, "") + "…" : text;
 }
-// "in 12m  +1"
+// "in 12m  +1", "+2", or ""
 function detail(list, nowMs) {
     if (!list || list.length === 0) return "";
-    return when(list[0], nowMs) + (list.length > 1 ? "  +" + (list.length - 1) : "");
+    var w = when(list[0], nowMs);
+    var extra = list.length > 1 ? "+" + (list.length - 1) : "";
+    return w && extra ? w + "  " + extra : w || extra;
 }
-// "Call Ana · in 12m  +1"
+// "Call Ana · in 12m  +1", "Buy milk · +1", or "Buy milk"
 function label(list, nowMs) {
-    return list && list.length ? title(list) + " · " + detail(list, nowMs) : "";
+    if (!list || !list.length) return "";
+    var d = detail(list, nowMs);
+    return d ? title(list) + " · " + d : title(list);
 }
 function tooltip(list, nowMs) {
-    return list.map(function(entry) { return Model.plain(entry.task.content) + " · " + when(entry, nowMs); }).join("\n");
+    return list.map(function(entry) {
+        var w = when(entry, nowMs);
+        return w ? Model.plain(entry.task.content) + " · " + w : Model.plain(entry.task.content);
+    }).join("\n");
 }
 
 // The free width between this widget's section and the next section toward
