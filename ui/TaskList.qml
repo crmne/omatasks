@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import "../Model.js" as Model
+import "ComposerModel.js" as Draft
 import "OrderModel.js" as Order
 import "BulkModel.js" as Bulk
 
@@ -15,6 +16,7 @@ FocusScope {
     property bool settingsOpen: false
     property string composerKey: ""
     property string composerProject: ""
+    property string composerInitialText: ""
     property var heldRows: null
     property var selectedTask: null
     property var selectedIds: []
@@ -33,7 +35,7 @@ FocusScope {
     readonly property var options: service.viewOptions(view)
     readonly property var rows: dragRows || heldRows || Model.viewRows(service.tasks, service.projects, service.collaborators, options, view, service.user.id, service.now)
     readonly property bool setupVisible: !service.configured || settingsOpen
-    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || projectPopup.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + pinnedBar.height + status.height + selectionBar.height + Style.space(8)))
+    readonly property real preferredHeight: Math.min(Style.space(service.panelHeight), setupVisible ? setup.implicitHeight + Style.space(68) : Math.max(display.opened || projectPopup.opened || details.opened || taskMenu.visible ? Style.space(440) : Style.space(110), list.contentHeight + header.height + pinnedBar.height + quickEntry.height + status.height + selectionBar.height + Style.space(14)))
     signal closeRequested()
 
     function updateListModel() {
@@ -50,12 +52,55 @@ FocusScope {
     }
     Component.onCompleted: updateListModel()
 
-    function addAt(key, projectId) {
+    function addAt(key, projectId, initialText) {
         clearSelection();
         heldRows = rows;
         composerProject = projectId || "";
+        composerInitialText = initialText || "";
         composerKey = key;
         Qt.callLater(function() { var index = root.rows.findIndex(function(row) { return row.key === key; }); if (index >= 0) list.positionViewAtIndex(index, ListView.Contain); });
+    }
+    function submitQuickEntry() {
+        var raw = quickEntryInput.text.trim();
+        if (!raw) return;
+        var projectId = Model.tabProject(view);
+        var defaultProject = projectId ? service.projectMap[projectId] || null : null;
+        var parsed = Draft.parse(raw, service, defaultProject);
+        var defaultDue = view === "today" ? "today" : "";
+        var text = Draft.quickText({text: raw, description: "", project: defaultProject, section: null, labels: [], priority: 0, due: defaultDue, deadline: "", reminder: "", assignee: null, parsed: parsed});
+        var shownProject = parsed.project || defaultProject;
+        var typedDate = parsed.tokens.filter(function(t) { return t.kind === "due"; }).slice(-1)[0] || null;
+        var shownDate = typedDate ? (/^no (?:due )?date$/i.test(typedDate.value) ? "" : typedDate.value) : defaultDue;
+        var dueObj = null;
+        if (shownDate) {
+            var offset = Draft.dateOffset(shownDate, service.now, service.user);
+            var day = new Date(service.now.getFullYear(), service.now.getMonth(), service.now.getDate());
+            if (offset !== null) day.setDate(day.getDate() + offset);
+            dueObj = {date: Model.dateKey(day), string: shownDate};
+        }
+        var content = Draft.withoutTokens(raw.split(" // ")[0], parsed.tokens || []).replace(/\s+/g, " ").trim() || raw;
+        var optimistic = {
+            content: content,
+            description: raw.indexOf(" // ") >= 0 ? raw.slice(raw.indexOf(" // ") + 4).trim() : "",
+            project_id: shownProject ? String(shownProject.id) : "",
+            section_id: parsed.section ? String(parsed.section.id) : null,
+            priority: parsed.priority ? 5 - parsed.priority : 1,
+            labels: parsed.labels || [],
+            due: dueObj,
+            deadline: parsed.deadline ? {date: parsed.deadline} : null,
+            responsible_uid: parsed.assignee ? String(parsed.assignee.id) : ""
+        };
+        if (service.addTask(text, Model.uuid(), optimistic)) {
+            quickEntryInput.text = "";
+            quickEntryInput.forceActiveFocus();
+        }
+    }
+    function expandQuickEntry() {
+        var row = rows.filter(function(r) { return r.kind === "add"; })[0];
+        if (!row) return;
+        var carry = quickEntryInput.text;
+        quickEntryInput.text = "";
+        addAt(row.key, row.projectId, carry);
     }
     function clearSelection() { selectedIds = []; taskMenu.close(); }
     function toggleSelection(task) {
@@ -72,8 +117,12 @@ FocusScope {
         taskMenu.open();
     }
     // Opens on the tab it was left on, which the service keeps across restarts.
-    function reset() { clearSelection(); cursor = ""; view = service.panelTab; settingsOpen = false; display.close(); if (!projectForm.pending && !projectForm.message) projectPopup.close(); details.close(); }
+    function reset() { clearSelection(); cursor = ""; quickEntryInput.text = ""; quickEntryInput.focus = false; view = service.panelTab; settingsOpen = false; display.close(); if (!projectForm.pending && !projectForm.message) projectPopup.close(); details.close(); }
     function showTask(task) { clearSelection(); selectedTask = task; details.open(); }
+    function editTask(task, picker) {
+        showTask(task);
+        Qt.callLater(function() { if (detailLoader.item) detailLoader.item.startEditing(picker || ""); });
+    }
     function startDrag(index, point) {
         if (service.saving || composerKey || setupVisible || selectedIds.length) return;
         dragRows = rows;
@@ -112,17 +161,17 @@ FocusScope {
         if (target) service.reorderTasks(view, String(source.task.id), String(target.task.id), after, source.groupKey);
         cancelDrag();
     }
-    Keys.onEscapePressed: { if (dragging) cancelDrag(); else if (taskMenu.visible) { if (!taskMenu.busy) taskMenu.close(); } else if (display.opened) display.close(); else if (projectPopup.opened) { if (!projectForm.pending) projectPopup.close(); } else if (details.opened && detailLoader.item) detailLoader.item.dismissEditor(); else if (composerKey) composerKey = ""; else if (selectedIds.length) clearSelection(); else if (settingsOpen) settingsOpen = false; else closeRequested(); }
+    Keys.onEscapePressed: { if (dragging) cancelDrag(); else if (taskMenu.visible) { if (!taskMenu.busy) taskMenu.close(); } else if (display.opened) display.close(); else if (projectPopup.opened) { if (!projectForm.pending) projectPopup.close(); } else if (details.opened && detailLoader.item) detailLoader.item.dismissEditor(); else if (composerKey) composerKey = ""; else if (quickEntryInput.activeFocus) { quickEntryInput.text = ""; quickEntryInput.focus = false; root.forceActiveFocus(); } else if (selectedIds.length) clearSelection(); else if (settingsOpen) settingsOpen = false; else closeRequested(); }
     Keys.onPressed: function(event) {
         if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_Tab) {
             if (!dragging) view = viewTabs[(viewTabs.indexOf(view) + (event.modifiers & Qt.ShiftModifier ? viewTabs.length - 1 : 1)) % viewTabs.length]; event.accepted = true;
         }
-        if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_A && !dragging && !composerKey && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible) {
+        if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_A && !dragging && !composerKey && !quickEntryInput.activeFocus && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible) {
             selectedIds = Bulk.visibleIds(rows); event.accepted = true;
         }
         // j/k or Down/Up move the cursor through the tasks, and Enter or Space
         // opens the one under it. Editors, menus and popups keep their keys.
-        var browsing = !dragging && !composerKey && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible
+        var browsing = !dragging && !composerKey && !quickEntryInput.activeFocus && !details.visible && !display.visible && !projectPopup.visible && !taskMenu.visible && !setupVisible
             && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
         if (!browsing || event.accepted) return;
         var down = event.key === Qt.Key_Down || event.text === "j", up = event.key === Qt.Key_Up || event.text === "k";
@@ -130,8 +179,17 @@ FocusScope {
             cursor = Model.moveCursor(rows, cursor, down ? 1 : -1);
             if (cursorIndex >= 0) list.positionViewAtIndex(cursorIndex, ListView.Contain);
             event.accepted = true;
+        } else if (event.text === "a" || event.text === "n") {
+            quickEntryInput.forceActiveFocus();
+            event.accepted = true;
         } else if (cursorIndex >= 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
             showTask(rows[cursorIndex].task); event.accepted = true;
+        } else if (cursorIndex >= 0 && event.text === "e") {
+            editTask(rows[cursorIndex].task); event.accepted = true;
+        } else if (cursorIndex >= 0 && event.text === "x") {
+            service.completeTask(rows[cursorIndex].task); event.accepted = true;
+        } else if (cursorIndex >= 0 && (event.text === "1" || event.text === "2" || event.text === "3" || event.text === "4")) {
+            service.applyTaskAction([String(rows[cursorIndex].task.id)], "priority", 5 - Number(event.text)); event.accepted = true;
         }
     }
     // An unpinned or deleted project's tab closes; the panel returns to Today.
@@ -140,7 +198,7 @@ FocusScope {
     onViewChanged: { service.setPanelTab(view); cursor = ""; cancelDrag(); clearSelection(); composerKey = ""; list.positionViewAtBeginning(); }
     onSetupVisibleChanged: if (setupVisible) { cancelDrag(); clearSelection(); }
     onVisibleChanged: if (!visible) { cancelDrag(); clearSelection(); }
-    onComposerKeyChanged: if (!composerKey) heldRows = null
+    onComposerKeyChanged: if (!composerKey) { heldRows = null; composerInitialText = ""; }
 
     RowLayout {
         id: header
@@ -192,9 +250,41 @@ FocusScope {
             }
         }
     }
+    RowLayout {
+        id: quickEntry
+        objectName: "quickEntryBar"
+        anchors.top: pinnedBar.bottom; anchors.topMargin: visible ? Style.space(6) : 0
+        width: parent.width
+        height: visible ? Style.space(32) : 0
+        visible: !root.setupVisible && root.service.configured && !root.composerKey
+        spacing: Style.space(4)
+        KeyField {
+            id: quickEntryInput
+            objectName: "quickEntryInput"
+            Layout.fillWidth: true
+            font.family: root.fontFamily
+            placeholderText: "Add task… (a)"
+            onAccepted: root.submitQuickEntry()
+            onKeyPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    text = "";
+                    focus = false;
+                    root.forceActiveFocus();
+                    event.accepted = true;
+                }
+            }
+        }
+        Action {
+            fontFamily: root.fontFamily
+            objectName: "quickEntryExpand"
+            text: "+"
+            tip: "Full task composer"
+            onClicked: root.expandQuickEntry()
+        }
+    }
     ColumnLayout {
         id: status
-        anchors.top: pinnedBar.bottom; anchors.topMargin: visible ? Style.space(10) : 0
+        anchors.top: quickEntry.bottom; anchors.topMargin: visible ? Style.space(8) : 0
         width: parent.width
         height: visible ? implicitHeight + Style.space(8) : 0
         visible: statusText.text !== ""
@@ -280,13 +370,14 @@ FocusScope {
                 id: taskComponent
                 TaskRow {
                     task: rowLoader.modelData.task; service: root.service; view: root.view; grouping: root.options.grouping
-                    reorderEnabled: !root.service.saving && !root.composerKey && !root.selectedIds.length
+                    reorderEnabled: !root.service.saving && !root.composerKey && !root.selectedIds.length && !task._optimistic
                     selected: root.selectedIds.indexOf(String(task.id)) >= 0
                     current: root.cursorIndex === rowLoader.index
                     dragging: root.dragIndex === rowLoader.index
                     listDragging: root.dragging
-                    opacity: dragging ? 0.3 : 1
+                    opacity: dragging ? 0.3 : task._optimistic ? 0.65 : 1
                     onActivated: function(task) { root.showTask(task); }
+                    onEditRequested: function(task) { root.editTask(task); }
                     onSelectionToggled: function(task) { root.toggleSelection(task); }
                     onContextRequested: function(task, x, y) { root.openTaskMenu(task, mapToItem(root, x, y)); }
                     onDragStarted: function(x, y) { root.startDrag(rowLoader.index, mapToItem(root, x, y)); }
@@ -317,7 +408,7 @@ FocusScope {
                             initialDue: root.view === "today" ? "today" : ""
                             onFinished: root.composerKey = ""
                             onCancelled: root.composerKey = ""
-                            Component.onCompleted: Qt.callLater(focusInput)
+                            Component.onCompleted: { if (root.composerInitialText) text = root.composerInitialText; Qt.callLater(focusInput); }
                         }
                     }
                 }

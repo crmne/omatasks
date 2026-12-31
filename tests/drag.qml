@@ -21,6 +21,11 @@ ShellRoot {
         function refresh(manual) { manualRefresh = manual === true; }
         function completeTask(task) { completions = completions.concat([String(task.id)]); }
         function request(method, path, body, credential, callback, requestId) {
+            if (path === "/tasks/quick") {
+                captured = captured.concat([{type: "quick_add", text: body.text}]);
+                callback({id: "quick-" + captured.length, content: body.text, project_id: "inbox", priority: 1, due: {date: "2026-09-15"}}, "");
+                return;
+            }
             if (path !== "/sync" || !body.commands) throw new Error("Unexpected request");
             captured = captured.concat(body.commands);
             if (failNext) { failNext = false; callback(null, "Connection lost"); return; }
@@ -297,6 +302,52 @@ ShellRoot {
             mouseClick(findChild(taskList, "taskPointer_0"), 65, 12, Qt.RightButton);
             tryCompare(menu, "opened", true); compare(menu.page, "main");
             menu.close(); taskList.anchors.bottomMargin = 18;
+        }
+        function test_quick_entry_bar_adds_tasks_from_keyboard() {
+            taskList.forceActiveFocus();
+            keyClick(Qt.Key_A);
+            var input = findChild(taskList, "quickEntryInput");
+            verify(input && input.activeFocus);
+            input.text = "Buy coffee p1";
+            keyClick(Qt.Key_Return); wait(80);
+            compare(service.captured.length, 1);
+            compare(service.captured[0].type, "quick_add");
+            compare(input.text, "");
+            verify(input.activeFocus, "Quick entry stays focused for rapid entry");
+            keyClick(Qt.Key_Escape);
+            verify(!input.activeFocus);
+        }
+        function test_keyboard_shortcuts_edit_complete_and_prioritize() {
+            taskList.forceActiveFocus();
+            keyClick(Qt.Key_J);
+            compare(taskList.rows[taskList.cursorIndex].task.id, "0");
+            keyClick(Qt.Key_1); wait(50);
+            compare(service.captured.length, 1);
+            compare(service.captured[0].args.priority, 4);
+            keyClick(Qt.Key_X); wait(50);
+            compare(service.completions.join(","), "0");
+            keyClick(Qt.Key_E); wait(150);
+            var popup = findChild(taskList, "taskDetailsPopup");
+            verify(popup.opened);
+            verify(popup.contentItem.item.editing);
+            keyClick(Qt.Key_Escape); wait(50);
+            keyClick(Qt.Key_Escape); tryCompare(popup, "opened", false);
+        }
+        function test_details_quick_priority_and_clickable_property_rows() {
+            mouseClick(findChild(taskList, "taskPointer_2"), 65, 12); wait(150);
+            var popup = findChild(taskList, "taskDetailsPopup");
+            var p1 = findChild(popup.contentItem, "detailPriority_4");
+            verify(p1 !== null);
+            mouseClick(p1, p1.width / 2, p1.height / 2); wait(80);
+            compare(service.captured.length, 1);
+            compare(service.captured[0].args.priority, 4);
+            var projectRow = findChild(popup.contentItem, "detailRow_project");
+            verify(projectRow !== null);
+            mouseClick(projectRow, projectRow.width / 2, projectRow.height / 2); wait(150);
+            verify(popup.contentItem.item.editing);
+            keyClick(Qt.Key_Escape); wait(50);
+            keyClick(Qt.Key_Escape); wait(50);
+            keyClick(Qt.Key_Escape); tryCompare(popup, "opened", false);
         }
         function test_bulk_failure_preserves_menu_and_retry() {
             mouseClick(findChild(taskList, "taskPointer_0"), 65, 12, Qt.LeftButton, Qt.ControlModifier);

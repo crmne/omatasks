@@ -24,20 +24,34 @@ Item {
         return record ? Number(record.completed_items) || 0 : 0;
     }
     readonly property var information: [
-        {name: "Project", value: Model.projectPath(task.project_id, service.projectMap, task.section_id, service.sectionMap)},
-        {name: "Date", value: task.due ? Model.dueLabel(task, service.now, "details", "none") + (task.due.timezone ? " · " + task.due.timezone : "") : "No date"},
-        {name: "Repeat", value: task.due && task.due.is_recurring ? task.due.string || "Recurring" : ""},
-        {name: "Duration", value: task.duration ? task.duration.amount + " " + (task.duration.unit === "day" ? "days" : "minutes") : ""},
-        {name: "Deadline", value: task.deadline ? task.deadline.date : ""},
-        {name: "Priority", value: "P" + (5 - Number(task.priority || 1)), color: ["#999999", "#999999", "#5297ff", "#eb9700", "#ef615b"][task.priority || 1]},
-        {name: "Labels", value: (task.labels || []).join(" · ") || "None"},
-        {name: "Assignee", value: person ? person.full_name || person.name || person.email : Model.assigned(task) === String(service.user.id) ? "Me" : Model.assigned(task) ? "Assigned user" : "Unassigned"}
+        {name: "Project", value: Model.projectPath(task.project_id, service.projectMap, task.section_id, service.sectionMap), picker: "project"},
+        {name: "Date", value: task.due ? Model.dueLabel(task, service.now, "details", "none") + (task.due.timezone ? " · " + task.due.timezone : "") : "No date", picker: "due"},
+        {name: "Repeat", value: task.due && task.due.is_recurring ? task.due.string || "Recurring" : "", picker: "due"},
+        {name: "Duration", value: task.duration ? task.duration.amount + " " + (task.duration.unit === "day" ? "days" : "minutes") : "", picker: ""},
+        {name: "Deadline", value: task.deadline ? task.deadline.date : "", picker: "deadline"},
+        {name: "Priority", value: "P" + (5 - Number(task.priority || 1)), color: ["#999999", "#999999", "#5297ff", "#eb9700", "#ef615b"][task.priority || 1], picker: "priority"},
+        {name: "Labels", value: (task.labels || []).join(" · ") || "None", picker: "label"},
+        {name: "Assignee", value: person ? person.full_name || person.name || person.email : Model.assigned(task) === String(service.user.id) ? "Me" : Model.assigned(task) ? "Assigned user" : "Unassigned", picker: "assignee"}
     ].filter(function(row) { return row.value; })
     implicitHeight: body.implicitHeight + footer.implicitHeight + Style.space(14)
     signal closeRequested()
     signal taskRequested(var task)
 
-    function startEditing() { editing = true; message = ""; scroll.contentItem.contentY = 0; Qt.callLater(function() { if (editor.item) editor.item.focusInput(); }); }
+    function startEditing(picker) {
+        editing = true; message = ""; scroll.contentItem.contentY = 0;
+        Qt.callLater(function() {
+            if (!editor.item) return;
+            if (picker === "description") editor.item.focusDescription();
+            else if (picker) editor.item.openPicker(picker);
+            else editor.item.focusInput();
+        });
+    }
+    function quickAction(action, value) {
+        message = "";
+        if (!service.applyTaskAction([String(task.id)], action, value)) {
+            message = service.error || "Please wait for the current request to finish.";
+        }
+    }
     function complete() { message = ""; completing = service.completeTask(task); if (!completing) message = service.error || "Please wait for the current request to finish."; }
     function dismissEditor() { if (busy) return; if (editing) editing = false; else closeRequested(); }
 
@@ -60,19 +74,73 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     spacing: Style.space(5)
-                    TaskCheck { fontFamily: root.fontFamily; Layout.alignment: Qt.AlignTop; task: root.task; enabled: !root.service.saving; onClicked: root.complete() }
-                    Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignTop; Layout.topMargin: Style.space(5); text: Model.plain(root.task.content); wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true }
+                    TaskCheck { fontFamily: root.fontFamily; Layout.alignment: Qt.AlignTop; task: root.task; enabled: !root.completing; onClicked: root.complete() }
+                    Item {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignTop; Layout.topMargin: Style.space(5)
+                        implicitHeight: detailTitle.implicitHeight
+                        Label { id: detailTitle; width: parent.width; font.family: root.fontFamily; text: Model.plain(root.task.content); wrapMode: Text.Wrap; elide: Text.ElideNone; font.bold: true }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.startEditing("") }
+                    }
                 }
-                Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.task.description || ""; visible: text !== ""; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: 0.7 }
+                Item {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    visible: (root.task.description || "") !== ""
+                    implicitHeight: detailDescription.implicitHeight
+                    Label { id: detailDescription; width: parent.width; font.family: root.fontFamily; text: root.task.description || ""; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: 0.7 }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.startEditing("description") }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Style.space(4)
+                    Repeater {
+                        model: [
+                            {value: "today", text: "Today", color: "#4baf63"},
+                            {value: "tomorrow", text: "Tomorrow", color: "#eb9700"},
+                            {value: "nextweek", text: "Next wk", color: "#b58ce8"},
+                            {value: "", text: "No date", color: Commons.Color.popups.text}
+                        ]
+                        Action {
+                            required property var modelData
+                            objectName: "detailDate_" + (modelData.value || "none")
+                            fontFamily: root.fontFamily
+                            text: modelData.text
+                            foreground: modelData.color
+                            onClicked: root.quickAction("date", modelData.value)
+                        }
+                    }
+                    Repeater {
+                        model: [4, 3, 2, 1]
+                        Action {
+                            required property int modelData
+                            objectName: "detailPriority_" + modelData
+                            fontFamily: root.fontFamily
+                            text: "P" + (5 - modelData)
+                            foreground: ["", "#999999", "#5297ff", "#eb9700", "#ef615b"][modelData]
+                            selected: (root.task.priority || 1) === modelData
+                            onClicked: root.quickAction("priority", modelData)
+                        }
+                    }
+                }
                 Rectangle { Layout.fillWidth: true; height: 1; color: Commons.Color.popups.text; opacity: 0.12 }
                 Repeater {
                     model: root.information
-                    RowLayout {
+                    Item {
                         required property var modelData
+                        objectName: "detailRow_" + modelData.name.toLowerCase()
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        spacing: Style.space(10)
-                        Label { font.family: root.fontFamily; Layout.preferredWidth: Style.space(70); Layout.alignment: Qt.AlignTop; text: modelData.name; opacity: 0.5; font.pixelSize: Style.font.body }
-                        Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: modelData.value; color: modelData.color || Commons.Color.popups.text; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Style.font.body }
+                        implicitHeight: infoRow.implicitHeight + Style.space(4)
+                        Rectangle { anchors.fill: parent; radius: Style.cornerRadius; color: Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent); visible: rowHover.hovered; opacity: 0.5 }
+                        RowLayout {
+                            id: infoRow
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            spacing: Style.space(10)
+                            Label { font.family: root.fontFamily; Layout.preferredWidth: Style.space(70); Layout.alignment: Qt.AlignTop; text: modelData.name; opacity: 0.5; font.pixelSize: Style.font.body }
+                            Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: modelData.value; color: modelData.color || Commons.Color.popups.text; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Style.font.body }
+                        }
+                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.startEditing(modelData.picker) }
                     }
                 }
                 RowLayout {
@@ -121,7 +189,7 @@ Item {
         spacing: Style.space(6)
         RowLayout {
             Layout.fillWidth: true
-            Action { fontFamily: root.fontFamily; objectName: "editTaskButton"; visible: !root.editing; text: "Edit"; bordered: true; enabled: !root.service.saving; onClicked: root.startEditing() }
+            Action { fontFamily: root.fontFamily; objectName: "editTaskButton"; visible: !root.editing; text: "Edit"; bordered: true; enabled: !root.completing; onClicked: root.startEditing("") }
             Action { fontFamily: root.fontFamily; text: "Open in Todoist ↗"; onClicked: Qt.openUrlExternally("https://app.todoist.com/app/task/" + encodeURIComponent(root.task.id)) }
             Action { fontFamily: root.fontFamily; objectName: "copyTaskIdButton"; text: idTag.copied ? "✓ Copied" : "Copy ID"; tip: "Copy the task ID"; onClicked: idTag.copy() }
             Item { Layout.fillWidth: true }

@@ -104,6 +104,7 @@ ColumnLayout {
     }
 
     function focusInput() { input.forceActiveFocus(); }
+    function focusDescription() { descriptionVisible = true; description.forceActiveFocus(); }
     function reset() {
         input.text = ""; description.text = ""; descriptionVisible = false;
         project = service.projectMap[initialProjectId] || null; section = null; taskLabels = [];
@@ -227,6 +228,27 @@ ColumnLayout {
         else if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { submit(); event.accepted = true; }
         else if (event.key === Qt.Key_Down && input.activeFocus) { descriptionVisible = true; description.forceActiveFocus(); event.accepted = true; }
     }
+    function optimisticTask() {
+        var content = Draft.withoutTokens(input.text.split(" // ")[0], (parsed || {}).tokens || []).replace(/\s+/g, " ").trim() || input.text.trim();
+        var dueObj = null;
+        if (shownDate) {
+            var offset = Draft.dateOffset(shownDate, service.now, service.user);
+            var day = new Date(service.now.getFullYear(), service.now.getMonth(), service.now.getDate());
+            if (offset !== null) day.setDate(day.getDate() + offset);
+            dueObj = {date: Model.dateKey(day), string: shownDate};
+        }
+        return {
+            content: content,
+            description: description.text.trim(),
+            project_id: shownProject ? String(shownProject.id) : "",
+            section_id: shownSection ? String(shownSection.id) : null,
+            priority: shownPriority ? 5 - shownPriority : 1,
+            labels: shownLabels.slice(),
+            due: dueObj,
+            deadline: shownDeadline ? {date: shownDeadline} : null,
+            responsible_uid: shownAssignee ? String(shownAssignee.id) : ""
+        };
+    }
     function submit() {
         if (!input.text.trim() || submitting) return;
         if (editing) { submitEdit(); return; }
@@ -235,7 +257,7 @@ ColumnLayout {
             deadline: deadline, reminder: reminder, assignee: assignee, parsed: parsed});
         if (sentText !== text || !requestId) requestId = Model.uuid();
         sentText = text; message = "";
-        submitting = service.addTask(text, requestId);
+        submitting = service.addTask(text, requestId, optimisticTask());
         if (!submitting) message = service.error || "Please wait for the current request to finish.";
     }
 
@@ -410,7 +432,7 @@ ColumnLayout {
         spacing: Style.space(4)
         Action { fontFamily: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; maximumWidth: root.width; leftAligned: true; text: (root.shownProject && !root.shownProject.inbox_project ? "# " : "") + root.projectName + " ▾"; iconName: !root.shownProject || root.shownProject.inbox_project ? "inbox" : ""; tip: "Project (#)"; enabled: !root.submitting; onClicked: root.openPicker("project") }
         Action { fontFamily: root.fontFamily; text: "Cancel"; enabled: !root.submitting; onClicked: { root.reset(); root.cancelled(); } }
-        Action { fontFamily: root.fontFamily; text: root.submitting ? (root.editing ? "Saving…" : "Adding…") : root.editing ? "Save" : "Add task"; selected: true; enabled: !root.service.saving && input.text.trim().length > 0; onClicked: root.submit() }
+        Action { fontFamily: root.fontFamily; text: root.submitting ? (root.editing ? "Saving…" : "Adding…") : root.editing ? "Save" : "Add task"; selected: true; enabled: !root.submitting && input.text.trim().length > 0; onClicked: root.submit() }
     }
     Label { font.family: root.fontFamily; Layout.fillWidth: true; visible: text !== ""; text: root.message; wrapMode: Text.WordWrap; elide: Text.ElideNone; color: Commons.Color.urgent }
     Connections {

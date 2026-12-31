@@ -19,6 +19,7 @@ Item {
     // the hover fill and the hover-cursor border.
     property bool current: false
     signal activated(var task)
+    signal editRequested(var task)
     signal selectionToggled(var task)
     signal contextRequested(var task, real x, real y)
     signal dragStarted(real x, real y)
@@ -73,9 +74,10 @@ Item {
         onReleased: { if (moved) root.dragEnded(); }
         onCanceled: { if (moved) root.dragCancelled(); }
         onClicked: function(mouse) {
-            if (moved) return;
+            if (moved || root.task._optimistic) return;
             if (mouse.button === Qt.RightButton) root.contextRequested(root.task, mouse.x, mouse.y);
             else if (mouse.modifiers & Qt.ControlModifier) root.selectionToggled(root.task);
+            else if (editTag.visible && editTag.contains(mapToItem(editTag, mouse.x, mouse.y))) root.editRequested(root.task);
             else if (idTag.contains(mapToItem(idTag, mouse.x, mouse.y))) idTag.copy();
             else root.activated(root.task);
         }
@@ -83,7 +85,7 @@ Item {
     TaskCheck { fontFamily: root.fontFamily;
         x: 0; y: Style.space(5)
         task: root.task
-        enabled: !root.service.saving && !root.listDragging
+        enabled: !root.listDragging && !root.task._optimistic
         onClicked: root.service.completeTask(root.task)
     }
     MouseArea {
@@ -102,11 +104,30 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: Style.space(3)
         y: Style.space(9)
         spacing: Style.space(4)
-        Label { font.family: root.fontFamily;
+        Item {
             width: parent.width
-            text: Model.plain(root.task.content)
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
+            height: titleLabel.implicitHeight
+            Label { font.family: root.fontFamily;
+                id: titleLabel
+                anchors.left: parent.left
+                anchors.right: editTag.visible ? editTag.left : parent.right
+                anchors.rightMargin: editTag.visible ? Style.space(6) : 0
+                text: Model.plain(root.task.content)
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+            }
+            Label { font.family: root.fontFamily;
+                id: editTag
+                objectName: "taskEdit_" + root.task.id
+                visible: hover.hovered && !root.listDragging && !root.selected && !root.task._optimistic
+                anchors.right: parent.right
+                anchors.top: parent.top
+                text: "✎"
+                font.pixelSize: Style.font.body
+                opacity: editHover.hovered ? 1 : 0.55
+                HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
+                Tip { fontFamily: root.fontFamily; visible: editHover.hovered; text: "Edit task" }
+            }
         }
         Label { font.family: root.fontFamily;
             visible: text !== ""
@@ -153,5 +174,5 @@ Item {
         }
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Commons.Color.popups.text; opacity: 0.09 }
-    Tip { fontFamily: root.fontFamily; visible: hover.hovered && !idTag.hovered && !root.listDragging && !root.selected; text: root.projectText + (root.task.description ? "\n" + Model.plain(root.task.description) : ""); delay: 1200 }
+    Tip { fontFamily: root.fontFamily; visible: hover.hovered && !idTag.hovered && !editHover.hovered && !root.listDragging && !root.selected; text: root.projectText + (root.task.description ? "\n" + Model.plain(root.task.description) : ""); delay: 1200 }
 }
