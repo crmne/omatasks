@@ -33,7 +33,7 @@ function service() {
     vm.runInContext(fs.readFileSync('ui/EditModel.js', 'utf8'), Edit);
     const Bulk = vm.createContext({ Model, Edit, Date });
     vm.runInContext(fs.readFileSync('ui/BulkModel.js', 'utf8').replace(/^\.import.*$/gm, ''), Bulk);
-    const ctx = vm.createContext({ Order, preferences: {}, now: new Date(2026, 8, 15, 12), pendingReorder: null, reorderCache: {}, settingsFile: { setText() {} }, Model, fetchProcess, Date, requests: [], completionIds: {}, generation: 0, token: 'test-token', configured: true, loading: false, saving: false, connecting: false, storageReady: true, error: '', retryAfter: 0, nextSyncRetry: 0, syncFailures: 0, syncToken: '*', tasks: [], projects: [], sections: [], labels: [], collaborators: [], reminders: [], completedInfo: [], user: {}, lastSync: 0, taskAdded() { ctx.added = true; }, taskUpdated(id) { ctx.updated = id; }, taskCompleted(id) { ctx.completed = id; }, operationFailed(message) { ctx.failed = message; } });
+    const ctx = vm.createContext({ Order, preferences: {}, now: new Date(2026, 8, 15, 12), pendingReorder: null, reorderCache: {}, settingsFile: { setText() {} }, Model, fetchProcess, Date, requests: [], writeQueue: [], needsRefresh: false, completionIds: {}, generation: 0, token: 'test-token', configured: true, loading: false, saving: false, connecting: false, storageReady: true, error: '', retryAfter: 0, nextSyncRetry: 0, syncFailures: 0, syncToken: '*', tasks: [], projects: [], sections: [], labels: [], collaborators: [], reminders: [], completedInfo: [], user: {}, lastSync: 0, taskAdded() { ctx.added = true; }, taskUpdated(id) { ctx.updated = id; }, taskCompleted(id) { ctx.completed = id; }, operationFailed(message) { ctx.failed = message; } });
     ctx.root = ctx;
     const Bar = vm.createContext({ Model, Date });
     vm.runInContext(fs.readFileSync('ui/BarModel.js', 'utf8').replace(/^\.import.*$/gm, ''), Bar);
@@ -647,4 +647,55 @@ test('Pins are saved in views.json with the panel tab, and a pinned tab can be t
     assert.equal(saved.at(-1)['project:work'].sorting, 'name');
     s.togglePin('groceries');
     assert.deepEqual([...saved.at(-1).pinnedProjects], ['work']);
+});
+
+test('Completing tasks is optimistic, queues rapid completions, and rolls back only failed ones', () => {
+    const {s, wires} = reorderFixture();
+    assert.equal(s.completeTask(s.tasks[0]), true);
+    assert.deepEqual(s.tasks.map(t => t.id), ['b', 'c']);
+    assert.equal(s.completeTask(s.tasks[0]), true);
+    assert.deepEqual(s.tasks.map(t => t.id), ['c']);
+    assert.equal(wires.length, 1, 'second completion waits in the write queue');
+    wires[0].respond(200, null);
+    assert.equal(s.completed, 'a');
+    assert.equal(wires.length, 2, 'second completion runs next without an intermediate sync');
+    assert.match(wires[1].url, /\/tasks\/b\/close$/);
+    wires[1].respond(503, {});
+    assert.deepEqual(s.tasks.map(t => t.id), ['c', 'b'], 'failed completion restores only b');
+    assert.equal(s.saving, false);
+    assert.equal(wires.length, 3, 'trailing refresh runs after queue drains because a succeeded');
+});
+
+test('Task edits and bulk actions apply optimistically and roll back on failure', () => {
+    const {s, wires} = reorderFixture();
+    const cmd = [{uuid: 'u1', type: 'item_update', args: {id: 'a', content: 'Edited', priority: 4}}];
+    assert.equal(s.updateTask('a', cmd), true);
+    assert.equal(s.tasks[0].content, 'Edited');
+    assert.equal(s.tasks[0].priority, 4);
+    wires[0].respond(500, {});
+    assert.equal(s.tasks[0].content, 'a');
+    assert.equal(s.tasks[0].priority, 1);
+
+    assert.equal(s.applyTaskAction(['a', 'b'], 'delete', null), true);
+    assert.deepEqual(s.tasks.map(t => t.id), ['c']);
+    wires[1].respond(503, {});
+    assert.deepEqual(s.tasks.map(t => t.id).sort(), ['a', 'b', 'c']);
+});
+
+test('Optimistic task add inserts a placeholder immediately and reconciles or rolls back', () => {
+    const {s, wires} = reorderFixture();
+    assert.equal(s.addTask('Buy milk', 'req-1', {content: 'Buy milk', project_id: 'inbox', due: {date: '2026-09-15'}}), true);
+    assert.equal(s.tasks.length, 4);
+    assert.equal(s.tasks[3]._optimistic, true);
+    assert.equal(s.tasks[3].content, 'Buy milk');
+    wires[0].respond(200, {id: 'real-1', content: 'Buy milk', project_id: 'inbox', due: {date: '2026-09-15'}});
+    assert.equal(s.tasks.length, 4);
+    assert.equal(s.tasks[3].id, 'real-1');
+    assert.equal(s.tasks[3]._optimistic, undefined);
+    wires[1].respond(200, {sync_token: 'synced'});
+
+    assert.equal(s.addTask('Fails', 'req-2', {content: 'Fails', project_id: 'inbox'}), true);
+    assert.equal(s.tasks.length, 5);
+    wires[2].respond(500, {});
+    assert.equal(s.tasks.length, 4, 'optimistic task removed on failure');
 });

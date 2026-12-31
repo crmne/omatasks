@@ -37,6 +37,8 @@ Item {
     property var user: ({})
     property var preferences: ({})
     property var requests: []
+    property var writeQueue: []
+    property bool needsRefresh: false
     property var completionIds: ({})
     property var reorderCache: ({})
     property var pendingReorder: null
@@ -152,10 +154,22 @@ Item {
         preferences = next;
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
+    function cancelReads() {
+        nextSyncRetry = 0;
+        var kept = [];
+        requests.forEach(function(r) {
+            if (r.isRead) r.abort();
+            else kept.push(r);
+        });
+        requests = kept;
+        loading = false;
+    }
     function cancelRequests() {
         nextSyncRetry = 0;
         generation++;
         var old = requests; requests = [];
+        writeQueue = [];
+        needsRefresh = false;
         old.forEach(function(r) { r.abort(); });
         loading = false; saving = false; connecting = false;
         if (pendingReorder) finishReorder(false);
@@ -200,8 +214,8 @@ Item {
     // same request ID.
     function request(method, path, body, credential, callback, requestId) {
         var epoch = generation;
-        var entry = {started: Date.now(), done: false, process: null, retried: false, retryAt: 0};
         var read = path === "/sync" && !body.commands;
+        var entry = {started: Date.now(), done: false, process: null, retried: false, retryAt: 0, isRead: read};
         function stop() {
             var process = entry.process; entry.process = null;
             if (process) { process.running = false; process.destroy(); }
@@ -301,47 +315,196 @@ Item {
         cancelRequests(); saving = true; error = "";
         return true;
     }
-    function addTask(text, requestId) {
-        if (!text.trim() || !beginWrite()) return false;
-        request("POST", "/tasks/quick", {text: text.trim(), auto_reminder: true}, token, function(data, message) {
-            saving = false;
-            if (message) { error = message; operationFailed(message); return; }
-            taskAdded(); refresh();
-        }, requestId);
+    function enqueueWrite(runner) {
+        if (!configured || connecting || Date.now() < retryAfter) return false;
+        if (saving) {
+            writeQueue = writeQueue.concat([runner]);
+            return true;
+        }
+        cancelReads(); saving = true; error = "";
+        runner();
         return true;
+    }
+    function finishWrite(requestRefresh) {
+        if (requestRefresh) needsRefresh = true;
+        if (writeQueue.length > 0) {
+            var next = writeQueue[0];
+            writeQueue = writeQueue.slice(1);
+            next();
+            return;
+        }
+        saving = false;
+        if (needsRefresh) {
+            needsRefresh = false;
+            refresh();
+        }
+    }
+    function descendantIds(rootIds) {
+        var ids = {}, queue = rootIds.slice();
+        queue.forEach(function(id) { ids[String(id)] = true; });
+        while (queue.length) {
+            var parent = String(queue.shift());
+            tasks.forEach(function(t) {
+                var tid = String(t.id);
+                if (String(t.parent_id || "") === parent && !ids[tid]) {
+                    ids[tid] = true;
+                    queue.push(tid);
+                }
+            });
+        }
+        return ids;
+    }
+    function restoreTasks(removed) {
+        if (!removed || !removed.length) return;
+        var existing = Model.byId(tasks);
+        var restored = removed.filter(function(t) { return !existing[String(t.id)]; });
+        if (restored.length) tasks = tasks.concat(restored);
+    }
+    function applyOptimisticCommands(commands) {
+        var removedTasks = [], removedReminders = [], previousTasks = {};
+        var nextTasks = tasks.slice(), nextReminders = reminders.slice();
+        commands.forEach(function(command) {
+            var args = command.args || {}, id = String(args.id || "");
+            if (command.type === "item_close" || command.type === "item_delete") {
+                var drop = descendantIds([id]);
+                nextTasks = nextTasks.filter(function(t) {
+                    if (drop[String(t.id)]) { removedTasks.push(t); return false; }
+                    return true;
+                });
+            } else if (command.type === "item_update") {
+                nextTasks = nextTasks.map(function(t) {
+                    if (String(t.id) !== id) return t;
+                    if (!previousTasks[id]) previousTasks[id] = t;
+                    var patch = {};
+                    Object.keys(args).forEach(function(key) {
+                        if (key === "id") return;
+                        if (key === "due") {
+                            if (args.due === null) patch.due = null;
+                            else if (args.due && args.due.date) patch.due = args.due;
+                            else if (args.due && args.due.string) patch.due = Object.assign({}, t.due || {}, args.due);
+                        } else {
+                            patch[key] = args[key];
+                        }
+                    });
+                    return Object.assign({}, t, patch);
+                });
+            } else if (command.type === "item_move") {
+                nextTasks = nextTasks.map(function(t) {
+                    if (String(t.id) !== id) return t;
+                    if (!previousTasks[id]) previousTasks[id] = t;
+                    var patch = {};
+                    if (args.section_id) {
+                        patch.section_id = String(args.section_id);
+                        var sec = sectionMap[String(args.section_id)];
+                        if (sec && sec.project_id) patch.project_id = String(sec.project_id);
+                    } else if (args.project_id) {
+                        patch.project_id = String(args.project_id);
+                        patch.section_id = null;
+                    }
+                    return Object.assign({}, t, patch);
+                });
+            } else if (command.type === "reminder_delete") {
+                nextReminders = nextReminders.filter(function(r) {
+                    if (String(r.id) === id) { removedReminders.push(r); return false; }
+                    return true;
+                });
+            }
+        });
+        tasks = nextTasks;
+        reminders = nextReminders;
+        return function rollback() {
+            if (Object.keys(previousTasks).length) {
+                tasks = tasks.map(function(t) { return previousTasks[String(t.id)] || t; });
+            }
+            restoreTasks(removedTasks);
+            if (removedReminders.length) {
+                var existingRem = Model.byId(reminders);
+                var addRem = removedReminders.filter(function(r) { return !existingRem[String(r.id)]; });
+                if (addRem.length) reminders = reminders.concat(addRem);
+            }
+        };
+    }
+    function addTask(text, requestId, optimistic) {
+        if (!text.trim() || !configured || connecting || Date.now() < retryAfter) return false;
+        var tempId = "";
+        if (optimistic && typeof optimistic === "object") {
+            tempId = "optimistic:" + Model.uuid();
+            var inbox = projects.filter(function(p) { return p.inbox_project || p.is_inbox_project; })[0];
+            var tempTask = {
+                id: tempId, _optimistic: true,
+                content: optimistic.content || text.trim(),
+                description: optimistic.description || "",
+                project_id: String(optimistic.project_id || (inbox ? inbox.id : "")),
+                section_id: optimistic.section_id ? String(optimistic.section_id) : null,
+                priority: Number(optimistic.priority) || 1,
+                labels: Array.isArray(optimistic.labels) ? optimistic.labels.slice() : [],
+                due: optimistic.due || null,
+                deadline: optimistic.deadline || null,
+                responsible_uid: optimistic.responsible_uid ? String(optimistic.responsible_uid) : String(user.id || ""),
+                added_at: new Date().toISOString()
+            };
+            tasks = tasks.concat([tempTask]);
+        }
+        return enqueueWrite(function() {
+            request("POST", "/tasks/quick", {text: text.trim(), auto_reminder: true}, token, function(data, message) {
+                if (tempId) tasks = tasks.filter(function(t) { return String(t.id) !== tempId; });
+                if (message) { error = message; operationFailed(message); finishWrite(false); return; }
+                if (data && data.id) tasks = Model.merge(tasks, [data], false).filter(Model.active);
+                taskAdded();
+                finishWrite(true);
+            }, requestId);
+        });
     }
     function completeTask(task) {
-        if (!beginWrite()) return false;
+        if (!configured || connecting || Date.now() < retryAfter) return false;
         var key = task.id + ":" + String(task.updated_at || "") + ":" + String((task.due || {}).date || "");
         if (!completionIds[key]) completionIds[key] = Model.uuid();
-        request("POST", "/tasks/" + encodeURIComponent(task.id) + "/close", null, token, function(data, message) {
-            saving = false;
-            if (message) { error = message; operationFailed(message); return; }
-            // Recurring tasks are rescheduled by Todoist, then restored by sync.
-            tasks = tasks.filter(function(t) { return t.id !== task.id && t.parent_id !== task.id; });
-            delete completionIds[key];
-            taskCompleted(String(task.id));
-            refresh();
-        }, completionIds[key]);
-        return true;
+        var drop = descendantIds([task.id]);
+        var removed = tasks.filter(function(t) { return !!drop[String(t.id)]; });
+        // Optimistically remove the task and its subtasks; recurring tasks are
+        // restored with their next occurrence by the follow-up sync.
+        tasks = tasks.filter(function(t) { return !drop[String(t.id)]; });
+        return enqueueWrite(function() {
+            request("POST", "/tasks/" + encodeURIComponent(task.id) + "/close", null, token, function(data, message) {
+                if (message) {
+                    restoreTasks(removed);
+                    error = message; operationFailed(message);
+                    finishWrite(false);
+                    return;
+                }
+                delete completionIds[key];
+                taskCompleted(String(task.id));
+                finishWrite(true);
+            }, completionIds[key]);
+        });
     }
     function updateTask(taskId, commands) {
-        if (!commands.length || !beginWrite()) return false;
-        request("POST", "/sync", {sync_token: syncToken, resource_types: ["items", "projects", "sections", "labels", "user", "collaborators", "reminders", "completed_info"], commands: commands}, token, function(data, message) {
-            saving = false;
-            if (message) { error = message; operationFailed(message); return; }
-            var status = data && data.sync_status || {};
-            var failed = commands.filter(function(command) { return status[command.uuid] !== "ok"; });
-            if (data && data.sync_token) ingest(data);
-            if (failed.length) {
-                var result = status[failed[0].uuid];
-                message = (failed.length < commands.length ? "Some changes were saved. " : "") + (result && result.error ? result.error : "Todoist did not confirm the changes. Please retry.");
-                error = message; operationFailed(message); return;
-            }
-            error = ""; taskUpdated(String(taskId));
-            if (!data.sync_token) refresh();
+        if (!commands.length || !configured || connecting || Date.now() < retryAfter) return false;
+        var rollback = applyOptimisticCommands(commands);
+        return enqueueWrite(function() {
+            request("POST", "/sync", {sync_token: syncToken, resource_types: ["items", "projects", "sections", "labels", "user", "collaborators", "reminders", "completed_info"], commands: commands}, token, function(data, message) {
+                if (message) {
+                    rollback();
+                    error = message; operationFailed(message);
+                    finishWrite(false);
+                    return;
+                }
+                var status = data && data.sync_status || {};
+                var failed = commands.filter(function(command) { return status[command.uuid] !== "ok"; });
+                if (failed.length) {
+                    rollback();
+                    if (data && data.sync_token) ingest(data);
+                    var result = status[failed[0].uuid];
+                    message = (failed.length < commands.length ? "Some changes were saved. " : "") + (result && result.error ? result.error : "Todoist did not confirm the changes. Please retry.");
+                    error = message; operationFailed(message);
+                    finishWrite(false);
+                    return;
+                }
+                if (data && data.sync_token) ingest(data);
+                error = ""; taskUpdated(String(taskId));
+                finishWrite(!(data && data.sync_token));
+            });
         });
-        return true;
     }
     // project_add through the same Sync call as task edits, so the new project
     // arrives with the response and reaches the folder list and Quick Add's #
@@ -392,6 +555,7 @@ Item {
     }
     function sendTaskActionBatch(job) {
         var batch = job.commands.slice(0, 100);
+        var rollback = applyOptimisticCommands(batch);
         request("POST", "/sync", {sync_token: syncToken, resource_types: ["items", "projects", "sections", "labels", "user", "collaborators", "reminders", "completed_info"], commands: batch}, token, function(data, message) {
             var statuses = data && data.sync_status || {}, failed = [];
             batch.forEach(function(command) {
@@ -404,18 +568,22 @@ Item {
             job.commands.forEach(function(command) {
                 if (mapping[command.args.parent_id]) command.args.parent_id = mapping[command.args.parent_id];
             });
+            if (failed.length) {
+                rollback();
+                if (data && data.sync_token) ingest(data);
+                else syncToken = "*";
+                var result = statuses[failed[0].uuid];
+                error = (job.saved ? job.saved + " changes saved. " : "") + (message || (result && result.error) || "Todoist did not confirm the changes.") + " Retry to finish the remaining changes.";
+                operationFailed(error);
+                finishWrite(false);
+                return;
+            }
             if (data && data.sync_token) ingest(data);
             else syncToken = "*";
-            if (failed.length) {
-                var result = statuses[failed[0].uuid];
-                saving = false;
-                error = (job.saved ? job.saved + " changes saved. " : "") + (message || (result && result.error) || "Todoist did not confirm the changes.") + " Retry to finish the remaining changes.";
-                operationFailed(error); return;
-            }
             if (job.commands.length) { sendTaskActionBatch(job); return; }
-            bulkRetry = null; saving = false; error = "";
+            bulkRetry = null; error = "";
             taskActionFinished();
-            if (!data || !data.sync_token) refresh();
+            finishWrite(!(data && data.sync_token));
         });
     }
     function finishReorder(success) {
