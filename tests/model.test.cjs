@@ -213,3 +213,7 @@ test('The panel reopens on a pinned tab while it is pinned and its project exist
     assert.equal(M.panelTab(prefs, pinProjects.filter(p => p.id !== 'work')), 'today');
     assert.equal(M.panelTab({ panelTab: 'project:work' }, pinProjects), 'today', 'an unpinned project has no tab');
 });
+test('A long task ID is shortened to its end, a short one is kept', () => {
+    assert.equal(M.shortId('9demoTaskId7K2QX'), '…7K2QX');
+    assert.equal(M.shortId(12345678), '12345678');
+});

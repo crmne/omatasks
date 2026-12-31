@@ -75,6 +75,13 @@ Item {
                         Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: modelData.value; color: modelData.color || Commons.Color.popups.text; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Style.font.body }
                     }
                 }
+                RowLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    spacing: Style.space(10)
+                    Label { font.family: root.fontFamily; Layout.preferredWidth: Style.space(70); text: "ID"; opacity: 0.5; font.pixelSize: Style.font.body }
+                    CopyId { id: idTag; objectName: "detailTaskId"; font.family: root.fontFamily; taskId: String(root.task.id); font.pixelSize: Style.font.body; TapHandler { onTapped: idTag.copy() } }
+                    Item { Layout.fillWidth: true }
+                }
                 Repeater {
                     model: root.taskReminders
                     RowLayout {
@@ -116,6 +123,7 @@ Item {
             Layout.fillWidth: true
             Action { fontFamily: root.fontFamily; objectName: "editTaskButton"; visible: !root.editing; text: "Edit"; bordered: true; enabled: !root.service.saving; onClicked: root.startEditing() }
             Action { fontFamily: root.fontFamily; text: "Open in Todoist ↗"; onClicked: Qt.openUrlExternally("https://app.todoist.com/app/task/" + encodeURIComponent(root.task.id)) }
+            Action { fontFamily: root.fontFamily; objectName: "copyTaskIdButton"; text: idTag.copied ? "✓ Copied" : "Copy ID"; tip: "Copy the task ID"; onClicked: idTag.copy() }
             Item { Layout.fillWidth: true }
             Action { fontFamily: root.fontFamily; visible: !root.editing; text: "Close"; enabled: !root.busy; onClicked: root.dismissEditor() }
         }

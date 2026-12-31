@@ -113,6 +113,47 @@ ShellRoot {
             verify(Math.abs(list.contentY - offset) < 50);
             compare(service.captured.length, 1);
         }
+        function test_click_on_the_id_copies_it_without_opening_details() {
+            service.tasks = [Object.assign({}, service.tasks[0], {id: "9demoTaskId7K2QX", labels: ["design", "next"]})]; wait(100);
+            var tag = findChild(taskList, "taskId_9demoTaskId7K2QX"), pointer = findChild(taskList, "taskPointer_9demoTaskId7K2QX");
+            compare(tag.text, "⧉ …7K2QX");
+            var point = pointer.mapFromItem(tag, tag.width / 2, tag.height / 2);
+            Quickshell.clipboardText = "";
+            mouseClick(pointer, point.x, point.y, Qt.LeftButton, Qt.ControlModifier);
+            compare(Quickshell.clipboardText, "", "Ctrl-click still selects"); compare(taskList.selectedIds.length, 1);
+            keyClick(Qt.Key_Escape);
+            mouseClick(pointer, point.x, point.y);
+            compare(Quickshell.clipboardText, "9demoTaskId7K2QX");
+            compare(tag.text, "✓ Copied");
+            verify(!findChild(taskList, "taskDetailsPopup").opened);
+            tryCompare(tag, "copied", false, 3000);
+        }
+        function test_drag_can_start_on_the_id() {
+            var source = findChild(taskList, "taskPointer_1"), tag = findChild(taskList, "taskId_1");
+            var point = source.mapFromItem(tag, tag.width / 2, tag.height / 2);
+            Quickshell.clipboardText = "";
+            mousePress(source, point.x, point.y); mouseMove(source, point.x, point.y + 30, 50);
+            verify(taskList.dragging);
+            keyClick(Qt.Key_Escape); mouseRelease(source, point.x, point.y + 30); wait(80);
+            compare(Quickshell.clipboardText, "");
+        }
+        function test_details_copy_the_id_from_the_row_and_the_fixed_button() {
+            mouseClick(findChild(taskList, "taskPointer_3"), 65, 12); wait(150);
+            var popup = findChild(taskList, "taskDetailsPopup");
+            var button = findChild(popup.contentItem, "copyTaskIdButton"), tag = findChild(popup.contentItem, "detailTaskId");
+            compare(tag.text, "⧉ 3");
+            // Just under the inner width of a 440px panel, the minimum.
+            taskList.anchors.rightMargin = 18 + taskList.width - 404; wait(100);
+            compare(taskList.width, 404);
+            var footer = button.parent;
+            verify(footer.implicitWidth <= footer.width, "The buttons fit the minimum panel width: " + footer.implicitWidth + " <= " + footer.width);
+            taskList.anchors.rightMargin = 18; wait(50);
+            Quickshell.clipboardText = "";
+            mouseClick(button); compare(Quickshell.clipboardText, "3"); compare(button.text, "✓ Copied");
+            Quickshell.clipboardText = "";
+            mouseClick(tag); compare(Quickshell.clipboardText, "3");
+            verify(popup.opened);
+        }
         function test_click_opens_details() {
             mouseClick(findChild(taskList, "taskPointer_0"), 65, 12); wait(80);
             verify(findChild(taskList, "taskDetailsPopup").opened);

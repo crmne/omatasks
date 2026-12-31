@@ -45,6 +45,11 @@ function dueLabel(task, now, view, grouping) {
     }
     return text;
 }
+function shortId(id) {
+    var value = String(id);
+    return value.length > 8 ? "…" + value.slice(-5) : value;
+}
+
 function plain(text) {
     return String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\s+/g, " ").trim();
 }
