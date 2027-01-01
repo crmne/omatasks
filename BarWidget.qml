@@ -63,7 +63,7 @@ Panel {
         fixedWidth: vertical ? barSize : readout.implicitWidth + scaledHorizontalMargin * 2
         fixedHeight: vertical ? readout.implicitHeight + scaledVerticalPadding * 2 : barSize
         tooltipText: !root.service ? "" : root.service.error ? root.service.error
-            : (root.service.barTasks.length ? Bar.tooltip(root.service.barTasks, root.service.now.getTime()) + "\n\n" : "") + "Todoist · Today\nRight-click: quick add"
+            : (root.service.barTasks.length ? Bar.tooltip(root.service.barTasks, root.service.now.getTime(), root.service.timeFormat) + "\n\n" : "") + "Todoist · Today\nRight-click: quick add"
         onPressed: function(mouseButton) {
             if (mouseButton === Qt.RightButton && root.bar && root.bar.shell) { root.close(); root.bar.shell.summon(root.moduleName, "{}"); }
             else if (mouseButton === Qt.MiddleButton && root.service) root.service.refresh();

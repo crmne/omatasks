@@ -217,3 +217,16 @@ test('A long task ID is shortened to its end, a short one is kept', () => {
     assert.equal(M.shortId('9demoTaskId7K2QX'), '…7K2QX');
     assert.equal(M.shortId(12345678), '12345678');
 });
+
+test('Clock formatting can use 12-hour or 24-hour time', () => {
+    const timed = task('duration', { due: { date: '2026-09-15T09:00:00' }, duration: { amount: 15, unit: 'minute' } });
+    const evening = task('evening', { due: { date: '2026-09-15T21:05:00' } });
+    assert.equal(M.clockText(new Date(2026, 8, 15, 0, 5), '12h'), '12:05 AM');
+    assert.equal(M.clockText(new Date(2026, 8, 15, 12, 0), '12h'), '12:00 PM');
+    assert.equal(M.dueLabel(timed, today, 'today', 'none', '12h'), '9:00 AM–9:15 AM');
+    assert.equal(M.dueLabel(evening, today, 'all', 'none', '12h'), 'Today 9:05 PM');
+    M.setTimeFormat('12h');
+    assert.equal(M.clockText(new Date(2026, 8, 15, 14, 30)), '2:30 PM');
+    M.setTimeFormat('24h');
+    assert.equal(M.clockText(new Date(2026, 8, 15, 14, 30)), '14:30');
+});

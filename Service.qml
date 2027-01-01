@@ -54,11 +54,13 @@ Item {
     property real startedAt: Date.now()
     property var shownAlerts: ({})
     property var snoozed: ({})
+    readonly property string timeFormat: preferences.timeFormat === "12h" ? "12h" : "24h"
+    onTimeFormatChanged: Model.setTimeFormat(timeFormat)
     readonly property string barMode: Bar.mode(preferences.barTask)
     readonly property var barTasks: loaded ? Bar.selection(barMode, tasks, user.id, now.getTime()) : []
-    readonly property string barText: Bar.label(barTasks, now.getTime())
+    readonly property string barText: Bar.label(barTasks, now.getTime(), timeFormat)
     readonly property string barTitle: Bar.title(barTasks)
-    readonly property string barDetail: Bar.detail(barTasks, now.getTime())
+    readonly property string barDetail: Bar.detail(barTasks, now.getTime(), timeFormat)
     readonly property var notifySettings: Notify.settings(preferences)
     readonly property bool notifying: enableNotifications && configured && notifySettings.enabled
     readonly property string fetcherPath: decodeURIComponent(Qt.resolvedUrl("Fetch.py").toString().replace(/^file:\/\//, ""))
@@ -136,9 +138,14 @@ Item {
         preferences = Object.assign({}, preferences, {barTask: value});
         if (storageReady) settingsFile.setText(JSON.stringify(preferences));
     }
+    function setTimeFormat(value) {
+        if (value !== "12h" && value !== "24h") return;
+        preferences = Object.assign({}, preferences, {timeFormat: value});
+        if (storageReady) settingsFile.setText(JSON.stringify(preferences));
+    }
     function setNotification(key, value) {
         var next = Object.assign({}, preferences), options = Notify.settings(preferences);
-        if (key === "recapTime") value = Notify.normalClock(value);
+        if (key === "recapTime") value = Notify.normalClock(value, preferences.timeFormat === "12h" ? "12h" : "24h");
         if (!(key in options) || value === "") return false;
         options[key] = value;
         next.notifications = options;
@@ -654,12 +661,12 @@ Item {
     function notifyTask(alert, nowMs) {
         var task = alert.task;
         return notify({id: "task:" + task.id, marker: alert.key, urgent: alert.urgent, title: Model.plain(task.content),
-            body: Notify.taskBody(alert, nowMs, Model.projectPath(task.project_id, projectMap, task.section_id, sectionMap)),
+            body: Notify.taskBody(alert, nowMs, Model.projectPath(task.project_id, projectMap, task.section_id, sectionMap), preferences.timeFormat === "12h" ? "12h" : "24h"),
             actions: [["default", "Open"], ["complete", "Complete"], ["snooze", "Snooze 15 min"]]});
     }
     // `preview` sends the recap now, even if this morning's was already shown.
     function notifyRecap(preview) {
-        var date = new Date(), summary = Notify.recap(tasks, projects, user.id, date);
+        var date = new Date(), summary = Notify.recap(tasks, projects, user.id, date, preferences.timeFormat === "12h" ? "12h" : "24h");
         return notify({id: "recap", marker: preview === true ? "" : "recap-" + Model.dateKey(date), title: summary.title, body: summary.body, actions: [["default", "Open"]]});
     }
     function checkNotifications(idle) {
@@ -768,7 +775,7 @@ Item {
         onExited: if (root.notifying) notifierRestart.start()
     }
     onNotifyingChanged: notifier.running = notifying
-    Component.onCompleted: { notifier.running = notifying; Bridge.publish(root); }
+    Component.onCompleted: { Model.setTimeFormat(timeFormat); notifier.running = notifying; Bridge.publish(root); }
     Component.onDestruction: Bridge.clear(root)
     Timer { id: notifierRestart; interval: 30000; onTriggered: if (root.notifying) notifier.running = true }
     Timer {

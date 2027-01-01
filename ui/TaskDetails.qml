@@ -25,8 +25,8 @@ Item {
     }
     readonly property var information: [
         {name: "Project", value: Model.projectPath(task.project_id, service.projectMap, task.section_id, service.sectionMap), picker: "project"},
-        {name: "Date", value: task.due ? Model.dueLabel(task, service.now, "details", "none") + (task.due.timezone ? " · " + task.due.timezone : "") : "No date", picker: "due"},
-        {name: "Repeat", value: task.due && task.due.is_recurring ? task.due.string || "Recurring" : "", picker: "due"},
+        {name: "Date", value: task.due ? Model.dueLabel(task, service.now, "details", "none", service.timeFormat) + (task.due.timezone ? " · " + task.due.timezone : "") : "No date", picker: "due"},
+        {name: "Repeat", value: task.due && task.due.is_recurring ? Edit.localizeTimeText(task.due.string || "", service.timeFormat) || "Recurring" : "", picker: "due"},
         {name: "Duration", value: task.duration ? task.duration.amount + " " + (task.duration.unit === "day" ? "days" : "minutes") : "", picker: ""},
         {name: "Deadline", value: task.deadline ? task.deadline.date : "", picker: "deadline"},
         {name: "Priority", value: "P" + (5 - Number(task.priority || 1)), color: ["#999999", "#999999", "#5297ff", "#eb9700", "#ef615b"][task.priority || 1], picker: "priority"},
@@ -157,7 +157,7 @@ Item {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         spacing: Style.space(10)
                         Label { font.family: root.fontFamily; Layout.preferredWidth: Style.space(70); Layout.alignment: Qt.AlignTop; text: "Reminder"; opacity: 0.5; font.pixelSize: Style.font.body }
-                        Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: Edit.reminderText(modelData); wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Style.font.body }
+                        Label { font.family: root.fontFamily; Layout.fillWidth: true; Layout.minimumWidth: 0; text: Edit.reminderText(modelData, service.timeFormat); wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Style.font.body }
                     }
                 }
                 Action { fontFamily: root.fontFamily; visible: root.parentTask !== null; text: "↑ " + Model.plain((root.parentTask || {}).content); maximumWidth: root.width; tip: "Parent task"; onClicked: root.taskRequested(root.parentTask) }
@@ -167,7 +167,7 @@ Item {
                     TaskRow { required property var modelData; Layout.fillWidth: true; Layout.minimumWidth: 0; task: modelData; service: root.service; view: "details"; onActivated: function(task) { root.taskRequested(task); } }
                 }
                 Action { fontFamily: root.fontFamily; visible: Number(root.task.note_count || root.task.comment_count || 0) > 0; text: (root.task.note_count || root.task.comment_count || 0) + " comments · Open in Todoist ↗"; maximumWidth: root.width; onClicked: Qt.openUrlExternally("https://app.todoist.com/app/task/" + encodeURIComponent(root.task.id)) }
-                Label { font.family: root.fontFamily; visible: !!root.task.added_at; Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.task.added_at ? "Added " + Qt.formatDateTime(new Date(root.task.added_at), "d MMM yyyy, HH:mm") : ""; opacity: 0.4; font.pixelSize: Style.font.bodySmall; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Label { font.family: root.fontFamily; visible: !!root.task.added_at; Layout.fillWidth: true; Layout.minimumWidth: 0; text: root.task.added_at ? "Added " + Qt.formatDate(new Date(root.task.added_at), "d MMM yyyy") + ", " + Model.clockText(new Date(root.task.added_at), service.timeFormat) : ""; opacity: 0.4; font.pixelSize: Style.font.bodySmall; wrapMode: Text.Wrap; elide: Text.ElideNone }
             }
             Loader {
                 id: editor

@@ -22,6 +22,21 @@ test('Settings fall back to defaults and reject invalid values', () => {
     assert.equal(N.settings({ notifications: { recapTime: '7:30' } }).recapTime, '07:30');
     assert.equal(N.normalClock('24:00'), '');
 });
+test('Recap time and notification text follow the selected time format', () => {
+    assert.equal(N.normalClock('7:30', '12h'), '7:30 AM');
+    assert.equal(N.normalClock('19:30', '12h'), '7:30 PM');
+    assert.equal(N.normalClock('7:30 PM', '24h'), '19:30');
+    assert.equal(N.normalClock('0:05', '12h'), '12:05 AM');
+    assert.equal(N.normalClock('12:00 PM', '24h'), '12:00');
+    assert.equal(N.settings({ timeFormat: '12h' }).recapTime, '8:00 AM');
+    assert.equal(N.settings({ timeFormat: '12h', notifications: { recapTime: '7:30 PM' } }).recapTime, '7:30 PM');
+    assert.equal(N.settings({ timeFormat: '12h', notifications: { recapTime: '19:30' } }).recapTime, '7:30 PM');
+    const tasks = [timed('standup', 9, 30)], now = new Date(2026, 9, 21, 8);
+    assert.equal(N.recap(tasks, [], 'me', now, '12h').body, '9:30 AM  standup');
+    const alert = { task: timed('a', 10, 0, { duration: { amount: 30, unit: 'minute' } }), kind: 'reminder' };
+    assert.equal(N.lead(alert, at(11), '12h'), 'Overdue since 10:00 AM');
+    assert.equal(N.taskBody(alert, at(9, 45), 'Work', '12h'), 'In 15 min · 10:00 AM–10:30 AM\nWork');
+});
 
 test('Reminders, due times and their shared moment are announced once each', () => {
     const tasks = [timed('standup', 9, 30), timed('call', 9, 45)];

@@ -55,11 +55,48 @@ function changes(task, draft, now) {
     }
     return {update: args, move: move};
 }
-function reminderText(reminder) {
+// Todoist stores natural-language dates and absolute reminder times in
+// 24-hour format. Show their clock times in the selected format as well.
+function formatClockText(value, format) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return String(value || "");
+    if (format !== "12h") return m[0];
+    var hours = Number(m[1]), suffix = hours >= 12 ? "PM" : "AM", h = hours % 12;
+    if (h === 0) h = 12;
+    return h + ":" + m[2] + " " + suffix;
+}
+function reminderMoment(value) {
+    var raw = String(value || "");
+    if (raw.indexOf("T") < 0) return null;
+    var d = new Date(raw);
+    return isFinite(d.getTime()) ? d : null;
+}
+function localDay(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function localClock(d) {
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function localizeTimeText(value, format) {
+    return String(value || "").replace(/\b([01]?\d|2[0-3]):([0-5]\d)(\s*[AaPp][Mm])?\b/g, function(text, h, m, suffix) {
+        return suffix ? text : formatClockText(h + ":" + m, format);
+    });
+}
+function reminderText(reminder, format) {
     var text;
     if (reminder.type === "location") text = (reminder.loc_trigger === "on_leave" ? "Leaving " : "Arriving at ") + (reminder.name || "location");
     else if (reminder.minute_offset != null && Number(reminder.minute_offset) >= 0) text = Number(reminder.minute_offset) === 0 ? "At due time" : reminder.minute_offset + " minutes before";
-    else text = (reminder.due || {}).string || (reminder.due || {}).date || "Reminder";
+    else if (format === "12h") {
+        var due = reminder.due || {};
+        if (due.string) text = localizeTimeText(due.string, format);
+        else {
+            // Build the displayed date and clock from the same local Date so a
+            // UTC timestamp near midnight does not show the next day's date.
+            var dated = reminderMoment(due.date), at = dated || reminderMoment(due.datetime);
+            if (at) text = (dated ? localDay(at) + " " : "") + formatClockText(localClock(at), format);
+            else text = localizeTimeText(due.date || "Reminder", format);
+        }
+    } else text = (reminder.due || {}).string || (reminder.due || {}).date || "Reminder";
     return text + (reminder.is_urgent ? " · Urgent" : "");
 }
 function reminderArgs(value, taskId) {

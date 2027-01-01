@@ -29,19 +29,30 @@ function overdue(task, now) {
     var time = dueTime(task);
     return time ? time.getTime() < now.getTime() : !!scheduledDay(task) && scheduledDay(task) < dateKey(now);
 }
-function clockText(date) { return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0"); }
+var timeFormat = "24h";
+function setTimeFormat(value) { timeFormat = value === "12h" ? "12h" : "24h"; }
+function clockText(date, format) {
+    var fmt = format || timeFormat;
+    var hours = date.getHours(), minutes = String(date.getMinutes()).padStart(2, "0");
+    if (fmt === "12h") {
+        var suffix = hours >= 12 ? "PM" : "AM";
+        var h = hours % 12; if (h === 0) h = 12;
+        return h + ":" + minutes + " " + suffix;
+    }
+    return String(hours).padStart(2, "0") + ":" + minutes;
+}
 function dayLabel(key, today) {
     if (!key) return "No date";
     if (key === today) return "Today";
     if (key === addDays(today, 1)) return "Tomorrow";
     return typeof Qt !== "undefined" ? Qt.formatDate(dateFromKey(key), "d MMM") : dateFromKey(key).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
-function dueLabel(task, now, view, grouping) {
+function dueLabel(task, now, view, grouping, format) {
     var day = dueDay(task), time = dueTime(task), text = "";
     if (day && (day !== dateKey(now) || view !== "today" || grouping !== "none")) text = dayLabel(day, dateKey(now));
     if (time) {
-        text += (text ? " " : "") + clockText(time);
-        if (task.duration && task.duration.unit === "minute") text += "–" + clockText(new Date(time.getTime() + task.duration.amount * 60000));
+        text += (text ? " " : "") + clockText(time, format);
+        if (task.duration && task.duration.unit === "minute") text += "–" + clockText(new Date(time.getTime() + task.duration.amount * 60000), format);
     }
     return text;
 }

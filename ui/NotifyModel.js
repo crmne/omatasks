@@ -13,20 +13,32 @@ var GRACE_MS = 10 * 60000;
 var RECAP_LINES = 5;
 
 function clockMinutes(text) {
-    var m = /^(\d{1,2}):(\d{2})$/.exec(String(text || "").trim());
-    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return -1;
-    return Number(m[1]) * 60 + Number(m[2]);
+    var m = /^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?$/.exec(String(text || "").trim());
+    if (!m || Number(m[2]) > 59) return -1;
+    var hour = Number(m[1]), suffix = m[3] ? m[3].toUpperCase() : "";
+    if (suffix) {
+        if (hour < 1 || hour > 12) return -1;
+        if (hour === 12) hour = 0;
+        if (suffix === "PM") hour += 12;
+    } else if (hour > 23) return -1;
+    return hour * 60 + Number(m[2]);
 }
-function normalClock(text) {
+function normalClock(text, format) {
     var minutes = clockMinutes(text);
-    return minutes < 0 ? "" : String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+    if (minutes < 0) return "";
+    var hour = Math.floor(minutes / 60), minute = String(minutes % 60).padStart(2, "0");
+    if (format !== "12h") return String(hour).padStart(2, "0") + ":" + minute;
+    var suffix = hour >= 12 ? "PM" : "AM";
+    hour = hour % 12; if (hour === 0) hour = 12;
+    return hour + ":" + minute + " " + suffix;
 }
 function settings(preferences) {
     var saved = (preferences || {}).notifications, out = {};
     saved = saved && typeof saved === "object" ? saved : {};
     Object.keys(DEFAULTS).forEach(function(key) { out[key] = saved[key] !== undefined ? saved[key] : DEFAULTS[key]; });
     ["enabled", "recap", "atDueTime", "deadlines"].forEach(function(key) { out[key] = out[key] !== false; });
-    out.recapTime = normalClock(out.recapTime) || DEFAULTS.recapTime;
+    var format = (preferences || {}).timeFormat === "12h" ? "12h" : "24h";
+    out.recapTime = normalClock(out.recapTime, format) || normalClock(DEFAULTS.recapTime, format);
     out.overdueHours = OVERDUE_HOURS.indexOf(Number(out.overdueHours)) >= 0 ? Number(out.overdueHours) : 0;
     return out;
 }
@@ -94,7 +106,7 @@ function deadlineAlerts(tasks, userId, now) {
 }
 
 // The morning summary: today's tasks in Smart order, then upcoming deadlines.
-function recap(tasks, projects, userId, now) {
+function recap(tasks, projects, userId, now, format) {
     var today = Model.dateKey(now), horizon = Model.addDays(today, DEADLINE_DAYS), projectMap = Model.byId(projects);
     var list = tasks.filter(function(t) { return mine(t, userId) && Model.inView(t, "today", today, projectMap); });
     list = Model.sortTasks(list, "smart", "today", projectMap, {});
@@ -103,7 +115,7 @@ function recap(tasks, projects, userId, now) {
     if (overdue) title += ", " + overdue + " overdue";
     var lines = list.slice(0, RECAP_LINES).map(function(t) {
         var due = Model.dueTime(t);
-        var when = Model.scheduledDay(t) < today ? "Overdue" : due && Model.dateKey(due) === today ? Model.clockText(due) : "";
+        var when = Model.scheduledDay(t) < today ? "Overdue" : due && Model.dateKey(due) === today ? Model.clockText(due, format) : "";
         return (when ? when + "  " : "") + Model.plain(t.content);
     });
     if (list.length > RECAP_LINES) lines.push("and " + (list.length - RECAP_LINES) + " more");
@@ -123,16 +135,16 @@ function deadlineDay(key, today) {
 }
 
 // "In 15 min", "Now", "Overdue since 10:00": what a task notification leads with.
-function lead(alert, nowMs) {
+function lead(alert, nowMs, format) {
     var due = Model.dueTime(alert.task);
     if (!due || !isFinite(due.getTime())) return "Reminder";
-    var minutes = Math.round((due.getTime() - nowMs) / 60000), time = Model.dueLabel(alert.task, new Date(nowMs), "today", "none");
-    if (minutes < -1) return "Overdue since " + Model.clockText(due);
+    var minutes = Math.round((due.getTime() - nowMs) / 60000), time = Model.dueLabel(alert.task, new Date(nowMs), "today", "none", format);
+    if (minutes < -1) return "Overdue since " + Model.clockText(due, format);
     if (minutes <= 0) return "Now · " + time;
     if (minutes < 60) return "In " + minutes + " min · " + time;
     return time;
 }
-function taskBody(alert, nowMs, projectText) {
+function taskBody(alert, nowMs, projectText, format) {
     if (alert.kind === "deadline") return (alert.today ? "Deadline today" : "Deadline tomorrow") + "\n" + projectText;
-    return lead(alert, nowMs) + "\n" + projectText;
+    return lead(alert, nowMs, format) + "\n" + projectText;
 }

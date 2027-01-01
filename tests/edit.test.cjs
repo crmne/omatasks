@@ -50,3 +50,21 @@ test('A date typed as "tomorrow" yesterday reads as today, so picking Tomorrow r
     const timed = {...task, due: {date: '2026-09-20T10:00:00', string: 'tomorrow at 10am', is_recurring: false}};
     assert.equal(edit.snapshot(timed, now).due, '2026-09-20 at 10am');
 });
+
+test('Reminder and recurring due text localize clock times in 12-hour mode', () => {
+    assert.equal(edit.reminderText({ due: { string: 'every day at 14:30' } }), 'every day at 14:30');
+    assert.equal(edit.reminderText({ due: { string: 'every day at 14:30' } }, '12h'), 'every day at 2:30 PM');
+    assert.equal(edit.reminderText({ due: { date: '2026-10-21T00:05:00' } }, '12h'), '2026-10-21 12:05 AM');
+    assert.equal(edit.reminderText({ due: { datetime: '2026-10-21T15:00:00' } }, '12h'), '3:00 PM');
+    assert.equal(edit.localizeTimeText('at 12:00 and 00:15', '12h'), 'at 12:00 PM and 12:15 AM');
+    assert.equal(edit.localizeTimeText('every day at 8:30 pm', '12h'), 'every day at 8:30 pm');
+    assert.equal(edit.localizeTimeText('every day at 8:30 pm and 14:30', '12h'), 'every day at 8:30 pm and 2:30 PM');
+    assert.equal(edit.reminderText({ due: { string: 'every day at 8:30 pm' } }, '12h'), 'every day at 8:30 pm');
+});
+
+test('An absolute UTC reminder shows its local date and local clock from the same moment', () => {
+    const utc = new Date('2026-10-21T00:05:00Z');
+    const day = `${utc.getFullYear()}-${String(utc.getMonth() + 1).padStart(2, '0')}-${String(utc.getDate()).padStart(2, '0')}`;
+    const h = utc.getHours(), clock = `${h % 12 || 12}:${String(utc.getMinutes()).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+    assert.equal(edit.reminderText({ due: { date: '2026-10-21T00:05:00Z' } }, '12h'), `${day} ${clock}`);
+});
