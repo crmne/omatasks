@@ -129,3 +129,10 @@ test('Bar icon options have stable keys and unknown settings keep the Todoist lo
         assert.ok(entry.glyph && option.label.includes(entry.glyph) && option.label.includes(entry.label));
     }
 });
+
+test('Bar labels and tooltips can use 12-hour time', () => {
+    const tasks = [timed('Lunch', 13)];
+    const list = B.selection('task', tasks, 'me', at(9));
+    assert.equal(B.label(list, at(9), '12h'), 'Lunch · at 1:00 PM');
+    assert.equal(B.tooltip(list, at(9), '12h'), 'Lunch · at 1:00 PM');
+});

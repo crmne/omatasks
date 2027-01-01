@@ -699,3 +699,17 @@ test('Optimistic task add inserts a placeholder immediately and reconciles or ro
     wires[2].respond(500, {});
     assert.equal(s.tasks.length, 4, 'optimistic task removed on failure');
 });
+
+test('Time format is saved with preferences and used for recap time', () => {
+    const {s} = service();
+    s.setTimeFormat('12h');
+    assert.equal(s.preferences.timeFormat, '12h');
+    assert.equal(s.Notify.settings(s.preferences).recapTime, '8:00 AM');
+    assert.equal(s.setNotification('recapTime', '7:30 PM'), true);
+    assert.equal(s.preferences.notifications.recapTime, '7:30 PM');
+    s.setTimeFormat('bogus');
+    assert.equal(s.preferences.timeFormat, '12h');
+    s.setTimeFormat('24h');
+    assert.equal(s.preferences.timeFormat, '24h');
+    assert.equal(s.Notify.settings(s.preferences).recapTime, '19:30');
+});

@@ -26,7 +26,7 @@ Item {
     signal dragMoved(real x, real y)
     signal dragEnded()
     signal dragCancelled()
-    readonly property string dueText: Model.dueLabel(task, service.now, view, grouping)
+    readonly property string dueText: Model.dueLabel(task, service.now, view, grouping, service.timeFormat)
     readonly property string projectText: Model.projectPath(task.project_id, service.projectMap, task.section_id, service.sectionMap)
     readonly property int childCount: service.tasks.filter(function(t) { return String(t.parent_id) === String(root.task.id); }).length
     readonly property int completedChildren: {

@@ -43,7 +43,7 @@ The token is validated before being saved. It lives in `$XDG_CONFIG_HOME/omarchy
 
 Temporary sync failures retry automatically after 5 seconds, with increasing delays up to five minutes. Cached tasks stay visible and your account stays connected. Use **Retry now** in the error banner to try immediately; Todoist rate limits still apply. Failed task changes retain their existing explicit retry behavior.
 
-The settings button opens panel size, account, and shortcut settings inside the panel. Disconnect clears the saved token and account data.
+The settings button opens panel size, account, shortcut, and time format settings inside the panel. Under **Settings → Time format**, choose **24-hour** (the default) or **12-hour (AM/PM)** for task times in the bar, task list, details, and notifications. The recap time field accepts both `08:00` and `8:00 AM` and shows the value in the selected format. Disconnect clears the saved token and account data.
 
 ### Text fields and the clipboard
 
@@ -129,6 +129,7 @@ The layout follows Todoist’s [Quick Add design comparison](https://www.todoist
 - Pin a project, such as a grocery list or a work list, to give it a tab of its own: open the display menu and check it under **Tabs → Pinned**. Pinned projects appear in a row below Today, Inbox, Upcoming and All, in the order you pinned them, and **Ctrl+Tab** reaches them too. A project tab lists every active task in that project, dated or not, and **Add task** there adds to that project. Uncheck the project, or choose **Unpin tab** in the display menu on its tab, to remove it. Pins and each tab's display options are saved in `views.json`. If a pinned project is archived or deleted, its tab disappears.
 - To create a project, click the folder button with a plus in the panel header, type a name, and press **Enter** or **Add project**. You can also pick a color and a parent project. The new project appears in the Folder filter and in Quick Add's `#` picker right away. If Todoist refuses it, for example at your plan's project limit, the form stays open with Todoist's message.
 - In Settings, search Bar icon for a check mark, task list, star or other symbol. The Todoist logo remains the default.
+- Choose **24-hour** or **12-hour (AM/PM)** under **Settings → Time format**. Times in the bar, task list, details, and notifications follow the choice; 24-hour is the default.
 - The bar number counts today's and overdue tasks assigned to you or unassigned, and follows Today's Folder filter. Other panel filters and the All tab do not affect it.
 - The bar also names what to do next among today's tasks: timed tasks first (one starting within 15 minutes or under way: "Call Ana · in 12m", "· until 10:30", then one you are late on: "· 1h 30m late", otherwise today's next timed task: "· at 14:30"), and when no timed task is left today, untimed tasks due today or overdue in Today's smart order. "+1" means another task is queued. Hover for the full names. When the bar is too narrow, the name is shortened, then left out, so the task never runs into the next part of the bar. Once no task is left for today, the bar shows the number. Change this under **Settings → In the bar**: **Today's count** keeps only the number, and **Icon only** hides it. A vertical bar shows the number.
 
@@ -177,7 +178,7 @@ so notifications need no extra requests to Todoist. Choose what you get under
   Location reminders are left to Todoist's mobile apps.
 - **At each task's time.** A task with a time is announced when it is due,
   even without a reminder. A reminder at the same moment is shown once.
-- **Morning recap.** At 08:00, or the time you set, one notification lists
+- **Morning recap.** At 08:00 (8:00 AM in 12-hour mode), or the time you set, one notification lists
   today's tasks in Smart order, how many are overdue, and deadlines in the
   next three days. If you are away from the computer, or it is off, the recap
   waits until you are back. **Show the recap now** sends it immediately.

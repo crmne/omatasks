@@ -67,6 +67,19 @@ ColumnLayout {
             }
         }
         Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Today’s next task: timed tasks first, then untimed tasks due today or overdue. Today’s count once none is left."; font.pixelSize: Style.font.bodySmall; opacity: 0.5; wrapMode: Text.WordWrap; elide: Text.ElideNone; visible: root.service.barMode === "task" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.space(6)
+            Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Time format" }
+            UI.Dropdown {
+                objectName: "timeFormat"
+                Layout.preferredWidth: Style.space(190)
+                showLabel: false; fontFamily: root.fontFamily
+                value: root.service.timeFormat
+                options: [{value: "24h", label: "24-hour"}, {value: "12h", label: "12-hour (AM/PM)"}]
+                onChanged: function(value) { root.service.setTimeFormat(value); }
+            }
+        }
     }
     Rectangle { visible: root.service.configured; Layout.fillWidth: true; height: 1; color: Commons.Color.popups.text; opacity: 0.12 }
     ColumnLayout {
@@ -112,9 +125,9 @@ ColumnLayout {
             Label { font.family: root.fontFamily; Layout.fillWidth: true; text: "Recap time" }
             KeyField { font.family: root.fontFamily;
                 id: recapInput
-                Layout.preferredWidth: Style.space(70)
+                Layout.preferredWidth: Style.space(92)
                 text: notifications.options.recapTime
-                placeholderText: "08:00"
+                placeholderText: root.service.timeFormat === "12h" ? "8:00 AM" : "08:00"
                 onAccepted: recapApply.apply()
                 Connections { target: root.service; function onPreferencesChanged() { recapInput.text = root.service.notifySettings.recapTime; } }
             }
@@ -122,7 +135,7 @@ ColumnLayout {
                 id: recapApply
                 property string message: ""
                 text: "Apply"; bordered: true
-                function apply() { message = root.service.setNotification("recapTime", recapInput.text) ? "" : "Use a 24-hour time, such as 08:00."; }
+                function apply() { message = root.service.setNotification("recapTime", recapInput.text) ? "" : (root.service.timeFormat === "12h" ? "Use a 12-hour time, such as 8:00 AM." : "Use a 24-hour time, such as 08:00."); }
                 onClicked: apply()
             }
         }

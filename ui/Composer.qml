@@ -368,7 +368,7 @@ ColumnLayout {
         Label { font.family: root.fontFamily; text: "0 = no duration"; opacity: 0.45; font.pixelSize: Style.font.bodySmall }
         Repeater {
             model: root.existingReminders
-            Chip { fontFamily: root.fontFamily; required property var modelData; text: Edit.reminderText(modelData); iconName: "bell"; maximumWidth: root.width; removable: !modelData.notify_uid || String(modelData.notify_uid) === String(root.service.user.id); enabled: !root.submitting; onClicked: if (removable) { root.replacingReminder = String(modelData.id); root.openPicker("reminder"); } onRemoved: root.removedReminders = root.removedReminders.concat([String(modelData.id)]) }
+            Chip { fontFamily: root.fontFamily; required property var modelData; text: Edit.reminderText(modelData, root.service.timeFormat); iconName: "bell"; maximumWidth: root.width; removable: !modelData.notify_uid || String(modelData.notify_uid) === String(root.service.user.id); enabled: !root.submitting; onClicked: if (removable) { root.replacingReminder = String(modelData.id); root.openPicker("reminder"); } onRemoved: root.removedReminders = root.removedReminders.concat([String(modelData.id)]) }
         }
     }
 

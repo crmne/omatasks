@@ -74,15 +74,15 @@ function selection(barMode, tasks, userId, nowMs) {
     return [];
 }
 
-function when(entry, nowMs) {
+function when(entry, nowMs, format) {
     var s = entry.span;
     if (!s) return entry.overdue ? "overdue" : "";
     if (nowMs < s.start) {
         var minutes = Math.round((s.start - nowMs) / 60000);
-        return minutes <= 0 ? "now" : minutes < 60 ? "in " + minutes + "m" : "at " + Model.clockText(new Date(s.start));
+        return minutes <= 0 ? "now" : minutes < 60 ? "in " + minutes + "m" : "at " + Model.clockText(new Date(s.start), format);
     }
     if (nowMs >= s.end) return late(nowMs - s.start);
-    return s.timed ? "until " + Model.clockText(new Date(s.end)) : "now";
+    return s.timed ? "until " + Model.clockText(new Date(s.end), format) : "now";
 }
 // "35m late", "2h late", "1h 30m late"
 function late(ms) {
@@ -96,21 +96,21 @@ function title(list) {
     return text.length > TITLE_LIMIT ? text.substr(0, TITLE_LIMIT - 1).replace(/\s+$/, "") + "…" : text;
 }
 // "in 12m  +1", "+2", or ""
-function detail(list, nowMs) {
+function detail(list, nowMs, format) {
     if (!list || list.length === 0) return "";
-    var w = when(list[0], nowMs);
+    var w = when(list[0], nowMs, format);
     var extra = list.length > 1 ? "+" + (list.length - 1) : "";
     return w && extra ? w + "  " + extra : w || extra;
 }
 // "Call Ana · in 12m  +1", "Buy milk · +1", or "Buy milk"
-function label(list, nowMs) {
+function label(list, nowMs, format) {
     if (!list || !list.length) return "";
-    var d = detail(list, nowMs);
+    var d = detail(list, nowMs, format);
     return d ? title(list) + " · " + d : title(list);
 }
-function tooltip(list, nowMs) {
+function tooltip(list, nowMs, format) {
     return list.map(function(entry) {
-        var w = when(entry, nowMs);
+        var w = when(entry, nowMs, format);
         return w ? Model.plain(entry.task.content) + " · " + w : Model.plain(entry.task.content);
     }).join("\n");
 }
